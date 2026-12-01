@@ -17,6 +17,7 @@ class Tier:
     model: str
     usd_per_mtok_input: float
     usd_per_mtok_output: float
+    vision: bool = False  # the model can read screenshots
 
     def cost(self, input_tokens: int, output_tokens: int) -> float:
         return (input_tokens * self.usd_per_mtok_input + output_tokens * self.usd_per_mtok_output) / 1_000_000
@@ -48,7 +49,8 @@ def load_routing(path: Path) -> Routing:
     path = Path(path).resolve()
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     try:
-        tiers = [Tier(name, str(tier["model"]), float(tier["usd_per_mtok_input"]), float(tier["usd_per_mtok_output"]))
+        tiers = [Tier(name, str(tier["model"]), float(tier["usd_per_mtok_input"]), float(tier["usd_per_mtok_output"]),
+                      bool(tier.get("vision", False)))
                  for name, tier in raw["tiers"].items()]
         routes = {agent: {"tier": route["tier"], "why": str(route["why"])} for agent, route in raw["routing"].items()}
         baseline = raw["baseline_tier"]

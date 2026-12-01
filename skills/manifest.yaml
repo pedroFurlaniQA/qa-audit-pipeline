@@ -1,0 +1,26 @@
+# Which skills each LLM agent loads, in order. Owned by the QA engineer.
+#
+# An agent's instructions are nothing more than its skills, concatenated, followed by the
+# approved lessons that apply to it. A skill used by several agents is written once, so the
+# agents cannot drift apart on what a step means or how a placeholder works.
+agents:
+  test-designer:
+    - gherkin-writing
+    - step-vocabulary
+    - test-design-techniques
+    - test-data-placeholders
+  manual-executor:
+    - manual-execution
+    - step-vocabulary
+    - test-data-placeholders
+    - untrusted-content
+  execution-checker:
+    - evidence-judgement
+    - untrusted-content
+  bug-analyst:
+    - bug-analysis
+    - untrusted-content
+  automation-engineer:
+    - playwright-automation
+    - step-vocabulary
+    - test-data-placeholders

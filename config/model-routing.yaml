@@ -6,17 +6,23 @@
 
 # Prices are USD per million tokens. THESE ARE ILLUSTRATIVE VALUES: replace them with the prices
 # of your provider or contract before reading the cost report as money.
+# vision: true means the model can read images. The execution checker then receives the
+# screenshot of each step together with the page text, and can catch what text alone cannot
+# (an element that is in the page but hidden, covered or cut off).
 tiers:
   economy:
     model: anthropic/claude-haiku-5-5
+    vision: true
     usd_per_mtok_input: 1.00
     usd_per_mtok_output: 5.00
   standard:
     model: anthropic/claude-sonnet-5-5
+    vision: true
     usd_per_mtok_input: 3.00
     usd_per_mtok_output: 15.00
   premium:
     model: anthropic/claude-opus-5-5
+    vision: true
     usd_per_mtok_input: 15.00
     usd_per_mtok_output: 75.00
 

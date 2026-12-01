@@ -1,0 +1,26 @@
+# Evaluation set of the automation engineer: recorded scenarios, and the bar the code has to clear.
+# A case passes when the generated file has no finding in the static review (rules A001 to A008):
+# allowed imports only, one named and marked test per scenario, an assertion in each, no secrets.
+threshold: 0.9
+secrets: [demo-password]
+cases:
+  - id: login-and-registration
+    scenarios:
+      - tc: TC-001
+        name: Registered user logs in with valid credentials
+        requirement: REQ-001
+        steps:
+          - {keyword: Given, kind: given, text: 'the user is on the "login" page', action: {action: navigate, page: login, path: /login.html}}
+          - {keyword: When, kind: when, text: 'the user types "{{standard_username}}" into the "Username" field', action: {action: type, text: "{{standard_username}}", target: {kind: "input:text", name: Username}}}
+          - {keyword: And, kind: when, text: 'the user types "{{standard_password}}" into the "Password" field', action: {action: type, text: "{{standard_password}}", target: {kind: "input:password", name: Password}}}
+          - {keyword: And, kind: when, text: 'the user clicks the "Log in" button', action: {action: click, target: {kind: button, name: Log in}}}
+          - {keyword: Then, kind: then, text: 'the URL should contain "account.html"', action: null}
+          - {keyword: And, kind: then, text: 'the user should see "You are logged in"', action: null}
+      - tc: TC-006
+        name: A visitor creates a customer account
+        requirement: REQ-004
+        steps:
+          - {keyword: Given, kind: given, text: 'the user is on the "register" page', action: {action: navigate, page: register, path: /register.html}}
+          - {keyword: When, kind: when, text: 'the user types "{{fake.customer_email}}" into the "Email" field', action: {action: type, text: "{{fake.customer_email}}", target: {kind: "input:email", name: Email}}}
+          - {keyword: And, kind: when, text: 'the user clicks the "Create account" button', action: {action: click, target: {kind: button, name: Create account}}}
+          - {keyword: Then, kind: then, text: 'the user should see "Account created for {{fake.customer_name}}"', action: null}

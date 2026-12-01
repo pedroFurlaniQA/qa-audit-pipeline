@@ -13,6 +13,7 @@ ACTOR = "automation-engineer"
 TEST_FILE = "test_scenarios.py"
 
 CONFTEST = '''"""Test harness owned by the pipeline. Agents cannot write this file."""
+import json
 import os
 import uuid
 
@@ -49,11 +50,36 @@ def browser():
         browser.close()
 
 
+# Mutation check. The verifier sets QA_MUTANTS to {test name: [expected texts of its scenario]}.
+# For those tests the texts are removed from every page as soon as they appear, so the expected
+# result is no longer there. A test that still passes does not really check it.
+MUTATION_SCRIPT = """(targets) => {
+  const scrub = () => {
+    if (!document.body) return;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.parentElement && ["SCRIPT", "STYLE"].includes(node.parentElement.tagName)) continue;
+      for (const target of targets) {
+        if (node.nodeValue.includes(target)) {
+          node.nodeValue = node.nodeValue.split(target).join("[removed by mutation check]");
+        }
+      }
+    }
+  };
+  new MutationObserver(scrub).observe(document, { childList: true, subtree: true, characterData: true });
+  document.addEventListener("DOMContentLoaded", scrub);
+}"""
+
+
 @pytest.fixture
-def page(browser):
+def page(browser, request):
     context = browser.new_context()
     page = context.new_page()
     page.set_default_timeout(5000)
+    targets = json.loads(os.environ.get("QA_MUTANTS", "{}")).get(request.node.name)
+    if targets:
+        page.add_init_script(f"({MUTATION_SCRIPT})({json.dumps(targets)})")
     yield page
     context.close()
 '''
@@ -64,29 +90,6 @@ markers =
     tc(id): the test case this test automates
     req(id): the requirement this test verifies
 """
-
-SYSTEM = """You are a test automation engineer. Write ONE Python file with pytest + Playwright (sync API) tests
-for the scenarios you are given. Each scenario comes with the actions a tester really performed and the
-elements they touched ("kind" and accessible "name"); build your locators from those.
-
-Conventions, all of them enforced by an automatic verifier before and after the tests are run:
-- Imports: only `re`, `pytest` and `from playwright.sync_api import expect`.
-- One test per scenario, named test_tc_NNN_<short_snake_case_name>, decorated with @pytest.mark.tc("TC-NNN")
-  and @pytest.mark.req("REQ-NNN"). Do not write tests for anything else. No skip or xfail.
-- Fixtures: `page` (a fresh Playwright page), `base_url` (no trailing slash), `data` (test data) and
-  `fake` (generated field values).
-  Navigate with page.goto(f"{base_url}/path"). Never hardcode a host.
-- Placeholders: {{name}} in a step means data["name"] in the code, and {{fake.name}} means fake["name"].
-  Never write a value in their place; inside a longer text use an f-string.
-- Locators by role or label: page.get_by_role("button", name="...", exact=True), page.get_by_label("...", exact=True).
-- Every Then step becomes a web-first assertion with expect(...), for example
-  expect(page.get_by_text("...").first).to_be_visible() or expect(page).to_have_url(re.compile(...)).
-- No sleeps or fixed waits (time.sleep, wait_for_timeout). expect() already waits.
-- Keep each Gherkin step as a comment above the code that implements it.
-
-If "feedback" is not empty, it lists the verifier's findings on your previous version: fix every one.
-Reply with the Python file only."""
-
 
 def _python_source(raw: str) -> str:
     source = strip_fences(raw)
@@ -110,7 +113,7 @@ def make_engineer(ctx: Context):
             if scenario["tc"] in approved
         ]
         payload = {"scenarios": scenarios, "feedback": state.get("verification", {}).get("findings", [])}
-        source = ctx.ask(ACTOR, SYSTEM, payload, _python_source)
+        source = ctx.ask(ACTOR, payload, _python_source)
         folder = f"07-automation/round-{round_}"
         ctx.store.write("pipeline", f"{folder}/conftest.py", CONFTEST)
         ctx.store.write("pipeline", f"{folder}/pytest.ini", PYTEST_INI)

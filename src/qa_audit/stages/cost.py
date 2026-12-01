@@ -47,7 +47,9 @@ def recommend(routing: Routing, tier: Tier, row: dict, signal: str) -> tuple[str
         saving = row["cost_usd"] - cheaper.cost(row["input_tokens"], row["output_tokens"])
         return "DOWNGRADE CANDIDATE", (f"no rejected output and no rework on {tier.name}. Trial the {cheaper.name} tier "
                                        f"({cheaper.model}): {money(saving)} less per run at these token counts. "
-                                       "Keep the change only if the gates and the checker's agreement do not get worse.")
+                                       f"Measure it before changing the routing: `python -m qa_audit eval --agent "
+                                       f'{row["agent"]} --tier {cheaper.name}`. Keep the change only if the evaluation '
+                                       "still passes and the gates do not get worse.")
     return "KEEP", "cheapest tier, no rejected output, no rework"
 
 

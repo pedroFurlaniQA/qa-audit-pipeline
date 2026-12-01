@@ -39,11 +39,13 @@ def make_field_scout(ctx: Context):
         catalog = ctx.spec.catalog
         declared = {(entry["page"], entry["label"].lower()) for entry in catalog.not_generated}
         covered, not_generated, gaps, seen = [], [], [], set()
+        inventory: dict[str, list[dict]] = {}  # every field, button and link of every page, as the UI names them
         try:
             with Browser(("127.0.0.1", "localhost"), headless=ctx.settings.headless) as browser:
                 for page, path in ctx.spec.pages.items():
                     browser.goto(ctx.base_url + path)
-                    for element in elements(browser.observe()).values():
+                    inventory[page] = list(elements(browser.observe()).values())
+                    for element in inventory[page]:
                         kind, label = element["kind"], element["name"]
                         is_input = kind.startswith("input:") or kind in ("textarea", "select")
                         if not is_input or kind in IGNORED_KINDS:
@@ -71,8 +73,9 @@ def make_field_scout(ctx: Context):
                       "# or list the input under not_generated with a reason. Agents cannot edit the catalog.\n")
             ctx.store.write(ACTOR, "00-intake/field-proposals.yaml",
                             header + yaml.safe_dump({"fields": proposals}, sort_keys=False))
+        ctx.store.write_json(ACTOR, "00-intake/ui-inventory.json", inventory)
         ctx.audit.record(ACTOR, "fields.checked", covered=len(covered), not_generated=len(not_generated),
                          gaps=[f'{gap["page"]}/{gap["label"]}' for gap in gaps], stale=stale)
-        return {"field_gaps": gaps, "stale_fields": stale}
+        return {"field_gaps": gaps, "stale_fields": stale, "ui_inventory": inventory}
 
     return field_scout

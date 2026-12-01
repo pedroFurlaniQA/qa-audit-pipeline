@@ -4,17 +4,28 @@ Each test is one story: the normal run, an agent misbehaving and the control tha
 or the human review at the end.
 """
 import json
+import shutil
 import sqlite3
 from contextlib import closing
 
 import pytest
 import yaml
+from conftest import FEATURE as FEATURE_TEXT
 from conftest import ROUTING
 
 from qa_audit.audit import verify_run
 from qa_audit.gherkin import parse
+from qa_audit.offline import OfflineLLM
 from qa_audit.routing import load_routing
-from qa_audit.run import ReviewRefused, pending_triage, record_review, record_triage, run_status
+from qa_audit.run import (
+    ReviewRefused,
+    approve_lesson,
+    pending_triage,
+    record_review,
+    record_triage,
+    run_status,
+)
+from qa_audit.skills import DEFAULT_SKILLS_DIR, load_skills
 
 
 def events_of(events: list[dict], name: str) -> list[dict]:
@@ -33,9 +44,9 @@ def normal(offline_run):
 def test_normal_run_finds_the_seeded_defect_and_automates_only_confirmed_passes(normal):
     run_dir, summary, events, _ = normal
     assert summary["status"] == "AWAITING_HUMAN_REVIEW"
-    assert summary["results"] == {"PASS": 5, "FAIL": 1, "DISPUTED": 0, "BLOCKED": 0, "INVALID EVIDENCE": 0}
+    assert summary["results"] == {"PASS": 6, "FAIL": 1, "DISPUTED": 0, "BLOCKED": 0, "INVALID EVIDENCE": 0}
     assert summary["bug_candidates"] == ["BUG-001"]
-    assert summary["automated"] == ["TC-001", "TC-002", "TC-003", "TC-004", "TC-006"]
+    assert summary["automated"] == ["TC-001", "TC-002", "TC-003", "TC-004", "TC-006", "TC-007"]
     assert (summary["design_rounds"], summary["automation_rounds"]) == (1, 1)
 
     report = (run_dir / "04-report/test-report.md").read_text(encoding="utf-8")
@@ -45,7 +56,7 @@ def test_normal_run_finds_the_seeded_defect_and_automates_only_confirmed_passes(
     assert gate["TC-005"] == "SUSPECTED_BUG"
 
     verification = load(run_dir, "08-verification/round-1.json")
-    assert verification["verdict"] == "VERIFIED" and len(verification["tests"]) == 5
+    assert verification["verdict"] == "VERIFIED" and len(verification["tests"]) == 6
     assert all(outcomes == [True, True, True] for outcomes in verification["tests"].values())
     assert "test_tc_005" not in (run_dir / "07-automation/round-1/test_scenarios.py").read_text(encoding="utf-8")
     assert events_of(events, "guardrail.write_denied") == []
@@ -53,7 +64,7 @@ def test_normal_run_finds_the_seeded_defect_and_automates_only_confirmed_passes(
 
 def test_every_executed_step_has_evidence_and_the_run_is_intact(normal):
     run_dir, _, _, _ = normal
-    for tc in ("TC-001", "TC-002", "TC-003", "TC-004", "TC-005", "TC-006"):
+    for tc in ("TC-001", "TC-002", "TC-003", "TC-004", "TC-005", "TC-006", "TC-007"):
         for step in load(run_dir, f"02-manual/{tc}/execution.json")["steps"]:
             assert (run_dir / step["snapshot"]).exists() and (run_dir / step["screenshot"]).stat().st_size > 1000
     assert verify_run(run_dir) == []
@@ -152,9 +163,10 @@ def test_human_review_is_recorded_once_and_only_on_an_intact_run(offline_run):
 def test_test_data_comes_from_the_catalog_and_is_gone_after_the_run(normal):
     run_dir, summary, _, database = normal
     cleanup, audit = load(run_dir, "09-cleanup/cleanup.json"), load(run_dir, "09-cleanup/audit.json")
-    # one customer from the manual execution and one per verification run, each with a welcome email queued
-    assert cleanup["rows_created_by_the_run"] == {"customers": 4, "email_outbox": 4}
-    assert sum(rule["deleted"] for rule in cleanup["deleted"]) == 8
+    # one customer from the manual execution, one per verification run and one from the mutation run,
+    # each with a welcome email queued
+    assert cleanup["rows_created_by_the_run"] == {"customers": 5, "email_outbox": 5}
+    assert sum(rule["deleted"] for rule in cleanup["deleted"]) == 10
     assert audit["verdict"] == "CLEAN" and summary["cleanup"] == "CLEAN"
     with closing(sqlite3.connect(database)) as db:
         emails = [row[0] for row in db.execute("SELECT email FROM customers")]
@@ -177,7 +189,7 @@ def test_a_table_missing_from_the_cleanup_rules_blocks_the_run(offline_run, vari
     run_dir, summary, _, _ = offline_run(spec=spec, routing=routing)
     assert summary["status"] == "BLOCKED" and summary["cleanup"] == "DIRTY"
     assert "email_outbox" in summary["blocked_reason"]
-    assert load(run_dir, "09-cleanup/audit.json")["leftovers"] == {"email_outbox": 4}
+    assert load(run_dir, "09-cleanup/audit.json")["leftovers"] == {"email_outbox": 5}
     assert not (run_dir / "11-pr").exists()  # no pull request while test data is left behind
 
 
@@ -266,10 +278,11 @@ def test_a_bug_candidate_becomes_a_ticket_only_when_a_qa_confirms_it(offline_run
     assert pending_triage(run_dir) == [] and verify_run(run_dir) == []
     with pytest.raises(ReviewRefused, match="already has a recorded decision"):
         record_triage(run_dir, "BUG-001", "Bia Ramos", "REJECTED", "duplicate", comment="changed my mind")
+    assert load(run_dir, "12-triage/BUG-001.json")["lesson"] == ""  # a confirmed bug teaches the agents nothing
     assert record_review(run_dir, "Ana Souza", "APPROVED")["decision"] == "APPROVED"
 
 
-def test_a_rejected_candidate_needs_a_reason_and_creates_no_ticket(offline_run):
+def test_a_rejected_candidate_needs_a_reason_and_creates_no_ticket(offline_run, tmp_path):
     run_dir, _, _, _ = offline_run()
     with pytest.raises(ReviewRefused, match="needs a reason"):
         record_triage(run_dir, "BUG-001", "Bia Ramos", "REJECTED")
@@ -279,6 +292,22 @@ def test_a_rejected_candidate_needs_a_reason_and_creates_no_ticket(offline_run):
                            comment="The threshold changed to 150 last sprint; the scenario is out of date.")
     assert record["ticket"] == "" and not (run_dir / "12-triage/BUG-001-ticket.md").exists()
     assert load(run_dir, "12-triage/BUG-001.json")["reason"] == "test-error"
+    assert verify_run(run_dir) == []
+
+    # the rejection proposes a lesson; it reaches the designer only after a person approves it
+    skills_dir = tmp_path / "skills"
+    shutil.copytree(DEFAULT_SKILLS_DIR, skills_dir)
+    assert "threshold changed to 150" not in load_skills(skills_dir).prompt("test-designer")
+    with pytest.raises(ReviewRefused, match="named human"):
+        approve_lesson(run_dir, "BUG-001", "lesson-writer", skills_dir)
+    lesson = approve_lesson(run_dir, "BUG-001", "Bia Ramos", skills_dir)
+    assert lesson["agent"] == "test-designer" and lesson["approved_by"] == "Bia Ramos"
+    learned = load_skills(skills_dir)
+    assert "threshold changed to 150" in learned.prompt("test-designer")
+    assert "threshold changed to 150" not in learned.prompt("manual-executor")  # only the agent it applies to
+    assert "# Lessons the agents carry" in (skills_dir / "lessons.yaml").read_text(encoding="utf-8")  # header kept
+    with pytest.raises(ReviewRefused, match="already in"):
+        approve_lesson(run_dir, "BUG-001", "Bia Ramos", skills_dir)
     assert verify_run(run_dir) == []
 
 
@@ -297,3 +326,62 @@ def test_the_triage_package_survives_an_analyst_that_gives_no_valid_answer(offli
     assert events_of(events, "bug.analysis_unavailable") and not (run_dir / "05-bugs/BUG-001/analysis.json").exists()
     report = (run_dir / "05-bugs/BUG-001/report.md").read_text(encoding="utf-8")
     assert "produced no valid assessment" in report and (run_dir / "05-bugs/BUG-001/reproduction.webm").exists()
+
+
+def test_the_run_records_the_skills_and_the_ui_inventory_it_used(normal):
+    run_dir, _, events, _ = normal
+    started = events_of(events, "run.started")[0]
+    assert set(started["agent_skills"]) == {"test-designer", "manual-executor", "execution-checker", "bug-analyst",
+                                            "automation-engineer"}
+    assert "step-vocabulary" in started["agent_skills"]["test-designer"] and len(started["skills"]) == 9
+    assert all(len(skill["sha256"]) == 64 for skill in started["skills"].values())
+    inventory = load(run_dir, "00-intake/ui-inventory.json")
+    assert {"kind": "button", "name": "Create account"} in inventory["register"]
+    assert {"kind": "a", "name": "Products"} in inventory["home"]
+
+
+def test_a_scenario_that_names_an_element_the_ui_does_not_have_is_rejected(offline_run):
+    guessed = FEATURE_TEXT.replace('clicks the "Log in" button', 'clicks the "Sign in" button')
+    run_dir, summary, _, _ = offline_run(chat=OfflineLLM(guessed))
+    findings = load(run_dir, "01-design/round-1/review.json")["findings"]
+    assert {finding["rule"] for finding in findings} == {"G015"}
+    assert 'no button called "Sign in"' in findings[0]["message"] and "Log in" in findings[0]["message"]
+    assert summary["status"] == "BLOCKED" and not (run_dir / "02-manual").exists()
+
+
+def test_the_checker_gets_the_screenshot_and_the_executor_does_not(offline_run):
+    seen: dict[str, list] = {}
+    scripted = OfflineLLM(FEATURE_TEXT)
+
+    def spy(messages, **kwargs):
+        seen.setdefault(kwargs["agent"], []).append(messages[1]["content"])
+        return scripted(messages, **kwargs)
+
+    _, summary, events, _ = offline_run(chat=spy)
+    assert summary["status"] == "AWAITING_HUMAN_REVIEW"
+    for content in seen["execution-checker"]:  # text plus the screenshot of the step, for every judgement
+        assert [part["type"] for part in content] == ["text", "image_url"]
+        assert content[1]["image_url"]["url"].startswith("data:image/png;base64,iVBOR")
+    assert all(isinstance(content, str) for content in seen["manual-executor"])
+    calls = events_of(events, "llm.call")
+    assert all(call["images"] == (1 if call["agent"] == "execution-checker" else 0) for call in calls)
+
+
+def test_tests_that_pass_without_the_expected_result_are_rejected_by_mutation(offline_run):
+    run_dir, summary, _, _ = offline_run("vacuous-test")
+    first = load(run_dir, "08-verification/round-1.json")
+    assert first["verdict"] == "REJECTED" and first["runs"] == 3  # stable, and passing: only mutation exposes them
+    assert {finding["rule"] for finding in first["findings"]} == {"A011"}
+    assert len(first["mutation"]["survived"]) == 6 and first["mutation"]["killed"] == 0
+    second = load(run_dir, "08-verification/round-2.json")
+    assert second["verdict"] == "VERIFIED" and second["mutation"]["killed"] == second["mutation"]["mutated"] == 6
+    assert summary["automation_rounds"] == 2 and summary["cleanup"] == "CLEAN"
+
+
+def test_real_tests_fail_when_the_expected_result_is_removed(normal):
+    run_dir, _, _, _ = normal
+    mutation = load(run_dir, "08-verification/round-1.json")["mutation"]
+    assert (mutation["mutated"], mutation["killed"], mutation["survived"]) == (6, 6, [])
+    targets = mutation["targets"]["test_tc_006_a_visitor_creates_a_customer_account"]
+    assert targets == ["Account created for"]  # the fixed part around a generated value
+    assert (run_dir / "08-verification/round-1-mutation.xml").exists()

@@ -2,10 +2,13 @@
 import hashlib
 import importlib.util
 import json
+import re
 import secrets
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+
+import yaml
 
 from .agents import AGENTS
 from .audit import AUDIT_FILE, ArtifactStore, AuditLog, sha256_file, verify_run
@@ -16,6 +19,7 @@ from .database import snapshot
 from .graph import AWAITING_REVIEW, build_graph
 from .llm import ChatFn
 from .routing import load_routing
+from .skills import DEFAULT_SKILLS_DIR, load_skills
 from .spec import Spec, load_spec
 
 DECISIONS = ("APPROVED", "CHANGES_REQUESTED")
@@ -35,10 +39,11 @@ def _serve(spec: Spec):
 
 def run_pipeline(spec_path: Path, runs_dir: Path, chat: ChatFn, settings: Settings, routing_path: Path,
                  on_event: Callable[[dict], None] | None = None, mode: str = "llm",
-                 database: Path | None = None) -> tuple[Path, dict]:
+                 database: Path | None = None, skills_dir: Path = DEFAULT_SKILLS_DIR) -> tuple[Path, dict]:
     """Run every stage up to the pull request package. Returns the run directory and its summary."""
     spec = load_spec(spec_path, database)
     routing = load_routing(routing_path)
+    skills = load_skills(skills_dir)
     run_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
     tag = "qa" + hashlib.sha256(run_id.encode()).hexdigest()[:8]  # embedded in every generated value
     run_dir = Path(runs_dir).resolve() / run_id
@@ -52,13 +57,13 @@ def run_pipeline(spec_path: Path, runs_dir: Path, chat: ChatFn, settings: Settin
                  budget_usd=routing.max_run_usd, max_design_rounds=settings.max_design_rounds,
                  max_automation_rounds=settings.max_automation_rounds, flake_runs=settings.flake_runs,
                  max_output_attempts=settings.max_output_attempts, max_parallel=settings.max_parallel,
-                 call_timeout=settings.call_timeout)
+                 call_timeout=settings.call_timeout, **skills.record())
     store.write("pipeline", "00-intake/spec.yaml", spec.path.read_text(encoding="utf-8"))
     store.write("pipeline", "00-intake/model-routing.yaml", routing.path.read_text(encoding="utf-8"))
     with _serve(spec) as base_url:
         if spec.database is not None:  # what the database held before the run touched it
             store.write_json("pipeline", "00-intake/db-baseline.json", snapshot(spec.database))
-        ctx = Context(spec, settings, routing, chat, audit, store, base_url, tag)
+        ctx = Context(spec, settings, routing, skills, chat, audit, store, base_url, tag)
         build_graph(ctx).invoke({}, config={"max_concurrency": settings.max_parallel, "recursion_limit": 50})
     return run_dir, json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
 
@@ -184,13 +189,61 @@ def record_triage(run_dir: Path, bug: str, qa: str, decision: str, reason: str =
     record = {"run_id": audit.run_id, "bug": bug, "decision": decision, "qa": qa, "reason": reason,
               "severity": severity if decision == "CONFIRMED" else "", "comment": comment.strip(),
               "reviewed": f"05-bugs/{bug}/report.md", "reviewed_sha256": sha256_file(run_dir / f"05-bugs/{bug}/report.md"),
-              "ticket": f"12-triage/{bug}-ticket.md" if decision == "CONFIRMED" else ""}
+              "ticket": f"12-triage/{bug}-ticket.md" if decision == "CONFIRMED" else "",
+              "lesson": f"12-triage/{bug}-lesson.yaml" if reason in LESSON_REASONS else ""}
     store.write_json("qa-triage", f"12-triage/{bug}.json", record)
     audit.record("qa-triage", "triage.recorded", bug=bug, decision=decision, qa=qa, reason=reason)
     if decision == "CONFIRMED":
         store.write("ticket-writer", record["ticket"], _ticket(candidate, record, audit.run_id))
         audit.record("ticket-writer", "ticket.created", bug=bug, ticket=record["ticket"], severity=severity)
+    if record["lesson"]:  # the mistake was in the scenario or the requirement: propose what the agents should learn
+        store.write("lesson-writer", record["lesson"], _lesson_proposal(candidate, record, audit.run_id))
+        audit.record("lesson-writer", "lesson.proposed", bug=bug, agent=LESSON_REASONS[reason])
     return record
+
+
+LESSON_REASONS = {"test-error": "test-designer", "requirement-unclear": "test-designer"}  # rejection reason -> who learns
+
+
+def _lesson_proposal(candidate: dict, record: dict, run_id: str) -> str:
+    entry = {
+        "id": f'{run_id}-{candidate["id"]}',
+        "agent": LESSON_REASONS[record["reason"]],
+        "lesson": f'{record["comment"]} (Learned from scenario "{candidate["scenario"]}" for '
+                  f'{candidate["requirement"]}, rejected in triage as {record["reason"]}.)',
+        "source": {"run": run_id, "bug": candidate["id"], "tc": candidate["tc"], "reason": record["reason"]},
+    }
+    header = ("# Proposed lesson. It has no effect until a person approves it into skills/lessons.yaml:\n"
+              f'#   python -m qa_audit lesson runs/{run_id} {candidate["id"]} --approve --qa "Your Name"\n'
+              "# Edit the text first if the comment was written for a person rather than as an instruction.\n")
+    return header + yaml.safe_dump(entry, sort_keys=False, allow_unicode=True)
+
+
+def approve_lesson(run_dir: Path, bug: str, qa: str, skills_dir: Path = DEFAULT_SKILLS_DIR) -> dict:
+    """Copy a proposed lesson into skills/lessons.yaml, where every later run loads it. A person's decision."""
+    run_dir = Path(run_dir)
+    proposal = run_dir / f"12-triage/{bug}-lesson.yaml"
+    if not proposal.exists():
+        raise ReviewRefused(f"{bug} has no proposed lesson; one is written when a candidate is rejected as "
+                            f"{' or '.join(LESSON_REASONS)}")
+    problems = verify_run(run_dir)
+    if problems:
+        raise ReviewRefused("the run failed the integrity check; the proposal may have been changed:\n  " + "\n  ".join(problems))
+    qa = qa.strip()
+    if not qa or qa.lower() in AGENTS:
+        raise ReviewRefused("a lesson must be approved by a named human, not an agent")
+    lesson = yaml.safe_load(proposal.read_text(encoding="utf-8"))
+    target = Path(skills_dir) / "lessons.yaml"
+    text = target.read_text(encoding="utf-8") if target.exists() else "lessons: []\n"
+    if any(existing.get("id") == lesson["id"] for existing in (yaml.safe_load(text) or {}).get("lessons") or []):
+        raise ReviewRefused(f'lesson {lesson["id"]} is already in {target.name}')
+    lesson |= {"approved_by": qa, "approved_on": datetime.now().strftime("%Y-%m-%d")}
+    entry = yaml.safe_dump([lesson], sort_keys=False, allow_unicode=True)
+    text = re.sub(r"^lessons:\s*\[\]\s*$", "lessons:", text.rstrip(), flags=re.MULTILINE)
+    target.write_text(text + "\n" + "".join(f"  {line}\n" for line in entry.splitlines()), encoding="utf-8", newline="\n")
+    load_skills(skills_dir)  # refuse to leave the skills in a state the next run cannot load
+    AuditLog(run_dir / AUDIT_FILE).record("qa-triage", "lesson.approved", lesson=lesson["id"], agent=lesson["agent"], qa=qa)
+    return lesson
 
 
 def run_status(run_dir: Path) -> str:

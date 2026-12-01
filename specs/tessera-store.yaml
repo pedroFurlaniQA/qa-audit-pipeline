@@ -27,6 +27,7 @@ requirements:
   - id: REQ-001
     title: Registered users can log in
     risk: high
+    techniques: [negative]      # the gate requires at least one scenario tagged @negative
     acceptance_criteria:
       - id: AC-001-1
         text: With a valid username and password the user reaches the account page, which shows "You are logged in".
@@ -43,11 +44,19 @@ requirements:
   - id: REQ-003
     title: Shipping cost follows the free-shipping threshold
     risk: high
+    techniques: [boundary]
+    boundaries:                 # the gate requires a @boundary scenario typing each of the three values
+      - field: Order subtotal
+        value: "100.00"
+        below: "99.99"
+        above: "100.01"
     acceptance_criteria:
       - id: AC-003-1
         text: An order subtotal below 100.00 pays flat shipping, shown as "Shipping $9.90".
       - id: AC-003-2
         text: An order subtotal of exactly 100.00 ships free, shown as "Shipping free".
+      - id: AC-003-3
+        text: An order subtotal above 100.00 ships free, shown as "Shipping free".
 
   - id: REQ-004
     title: A visitor can create a customer account

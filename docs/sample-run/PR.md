@@ -2,7 +2,7 @@
 
 ## Summary
 
-Adds 5 automated end-to-end tests for `Tessera Store`, generated from scenarios that passed manual execution and an independent check. Run `20261201-111142-a157`.
+Adds 6 automated end-to-end tests for `Tessera Store`, generated from scenarios that passed manual execution and an independent check. Run `20261201-115140-f28f`.
 
 ## Files in this change
 
@@ -22,6 +22,7 @@ Adds 5 automated end-to-end tests for `Tessera Store`, generated from scenarios 
 | TC-004 | An order just below the threshold pays flat shipping | **PASS** | automated |
 | TC-005 | An order of exactly the threshold ships free | **FAIL** | not automated (SUSPECTED_BUG) |
 | TC-006 | A visitor creates a customer account | **PASS** | automated |
+| TC-007 | An order just above the threshold ships free | **PASS** | automated |
 
 Full report: `04-report/test-report.md`.
 
@@ -36,6 +37,7 @@ Static review: clean. Suite executed 3 times in a row (round 1 of the engineer's
 | `test_tc_003_adding_a_product_updates_the_cart` | pass | pass | pass |
 | `test_tc_004_an_order_just_below_the_threshold_pays_flat_shipping` | pass | pass | pass |
 | `test_tc_006_a_visitor_creates_a_customer_account` | pass | pass | pass |
+| `test_tc_007_an_order_just_above_the_threshold_ships_free` | pass | pass | pass |
 
 ## Not automated, and why
 
@@ -55,22 +57,22 @@ Not tickets yet. Each failed scenario was reproduced on video and packaged with 
 
 | Table | Rows created by the run | Deleted | Rows before the run | Rows after cleanup |
 |---|---|---|---|---|
-| customers | 4 | 4 | 2 | 2 |
-| email_outbox | 4 | 4 | 0 | 0 |
+| customers | 5 | 5 | 2 | 2 |
+| email_outbox | 5 | 5 | 0 | 0 |
 
-Verified by `cleanup-auditor` through a read-only connection: no row carrying the run tag `qa3d5f98fb` is left in any table, and every table is back to its size before the run. The scenarios, evidence, report and automated tests stay in the run directory; the database keeps nothing from this run.
+Verified by `cleanup-auditor` through a read-only connection: no row carrying the run tag `qaf4043a9d` is left in any table, and every table is back to its size before the run. The scenarios, evidence, report and automated tests stay in the run directory; the database keeps nothing from this run.
 
 ## Model usage and cost
 
-41 model calls, $0.1036 of a $5.0000 budget. The same calls with every agent on the premium tier would have cost $0.4408: routing saved 77%. Spent on rework: $0.0000. Token counts are estimates in offline mode.
+46 model calls, $0.1924 of a $5.0000 budget. The same calls with every agent on the premium tier would have cost $1.1451: routing saved 83%. Spent on rework: $0.0000. Token counts are estimates in offline mode.
 
 | Agent | Tier | Calls | Rejected | Cost | Recommendation |
 |---|---|---|---|---|---|
-| test-designer | premium | 1 | 0 | $0.0548 | DOWNGRADE CANDIDATE |
-| manual-executor | economy | 29 | 0 | $0.0142 | KEEP |
-| execution-checker | standard | 9 | 0 | $0.0088 | DOWNGRADE CANDIDATE |
-| bug-analyst | standard | 1 | 0 | $0.0047 | DOWNGRADE CANDIDATE |
-| automation-engineer | standard | 1 | 0 | $0.0211 | DOWNGRADE CANDIDATE |
+| test-designer | premium | 1 | 0 | $0.0852 | DOWNGRADE CANDIDATE |
+| manual-executor | economy | 33 | 0 | $0.0524 | KEEP |
+| execution-checker | standard | 10 | 0 | $0.0220 | DOWNGRADE CANDIDATE |
+| bug-analyst | standard | 1 | 0 | $0.0056 | DOWNGRADE CANDIDATE |
+| automation-engineer | standard | 1 | 0 | $0.0270 | DOWNGRADE CANDIDATE |
 
 Full breakdown and the basis of each recommendation: `10-cost/cost-report.md`.
 
@@ -87,6 +89,7 @@ None. Every input of the system is in the field catalog or explicitly listed as 
 | REQ-002 | medium | AC-002-1 | TC-003 | PASS | automated |
 | REQ-003 | high | AC-003-1 | TC-004 | PASS | automated |
 | REQ-003 | high | AC-003-2 | TC-005 | FAIL | not automated (SUSPECTED_BUG) |
+| REQ-003 | high | AC-003-3 | TC-007 | PASS | automated |
 | REQ-004 | medium | AC-004-1 | TC-006 | PASS | automated |
 
 ## Controls passed to get here
@@ -96,6 +99,8 @@ None. Every input of the system is in the field catalog or explicitly listed as 
 - Every expected result was re-judged blind by a second agent; only confirmed passes were automated.
 - The generated tests passed the static review before any of them was executed.
 - The suite passed 3 consecutive runs.
+- Mutation check: with each scenario's expected result removed from the page, 6 of 6 tests failed, as they must.
+- Every scenario step is a sentence of the step vocabulary and names elements that exist in the UI inventory.
 - No agent wrote outside its own area, and no artifact was overwritten.
 - Generated field values came from the QA's field catalog, not from a model or a database.
 - The test data created by the run was deleted and the database was verified clean.
@@ -103,12 +108,12 @@ None. Every input of the system is in the field catalog or explicitly listed as 
 
 ## Integrity
 
-Audit trail head when this package was built: `0a366f15ea7beca04c0bc82cb8fa51d5523ee30c59f2200c415284d9edb5db7e`.
+Audit trail head when this package was built: `5cf98c89168166bcac533bd5e436741c2b49ee2bf7084f3facba5d96d8fdb01e`.
 
 Verify that nothing changed since:
 
 ```
-python -m qa_audit verify runs/20261201-111142-a157
+python -m qa_audit verify runs/20261201-115140-f28f
 ```
 
 ## Reviewer checklist
@@ -126,6 +131,6 @@ python -m qa_audit verify runs/20261201-111142-a157
 Recorded by a human, never by an agent:
 
 ```
-python -m qa_audit review runs/20261201-111142-a157 --approve --reviewer "Your Name"
-python -m qa_audit review runs/20261201-111142-a157 --request-changes --reviewer "Your Name" --comment "..."
+python -m qa_audit review runs/20261201-115140-f28f --approve --reviewer "Your Name"
+python -m qa_audit review runs/20261201-115140-f28f --request-changes --reviewer "Your Name" --comment "..."
 ```

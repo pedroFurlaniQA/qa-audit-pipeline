@@ -1,10 +1,13 @@
-"""Stage 7: the automation verifier. Generated code is checked before it is run, then run repeatedly.
+"""The automation verifier. Generated code is checked before it is run, run repeatedly, then mutated.
 
 Static analysis comes first because the tests were written by a model: nothing is executed
 unless it only imports what a test needs, asserts something, and cannot silence itself.
 Then the suite must pass several times in a row, so a flaky test is rejected, not merged.
+Last, the expected result of each scenario is removed from the page on purpose: a test that
+still passes was never checking it.
 """
 import ast
+import json
 import os
 import re
 import subprocess
@@ -12,6 +15,7 @@ import sys
 import xml.etree.ElementTree as ElementTree
 
 from ..context import Context, StageBlocked
+from ..spec import PLACEHOLDER
 from .automation import TEST_FILE
 
 ACTOR = "automation-verifier"
@@ -101,22 +105,64 @@ def junit_outcomes(xml_text: str) -> dict[str, bool]:
     return outcomes
 
 
-def _run_suite(ctx: Context, folder: str, round_: int, run: int) -> tuple[dict[str, bool], str]:
+def mutation_targets(vocabulary, scenario: dict) -> list[str]:
+    """The texts a scenario expects to see, as fixed strings that can be removed from the page.
+    For an expectation with a generated value, the fixed part around the placeholder is used."""
+    targets = []
+    for step in scenario["steps"]:
+        matched = vocabulary.match(step["text"])
+        if step["kind"] == "then" and matched and matched[0].id == "see":
+            fixed = max((part.strip() for part in PLACEHOLDER.sub("\n", matched[1]["expected"]).split("\n")), key=len)
+            if len(fixed) >= 3:
+                targets.append(fixed)
+    return targets
+
+
+def _mutation_check(ctx: Context, state: dict, folder: str, round_: int, approved: list[str], tests: list[str]) -> dict:
+    """Run the suite once with every scenario's expected texts removed from the page. Each test must fail."""
+    scenarios = {scenario["tc"]: scenario for scenario in state["scenarios"]}
+    mutants, not_mutated = {}, []
+    for tc in approved:
+        name = next((test for test in tests if test.startswith(f'test_tc_{tc.split("-")[1]}_')), None)
+        targets = mutation_targets(ctx.skills.vocabulary, scenarios[tc])
+        if name and targets:
+            mutants[name] = targets
+        elif name:
+            not_mutated.append(name)  # only URL or "should not see" expectations: nothing to remove
+    findings, survived = [], []
+    if mutants:
+        outcomes, error = _run_suite(ctx, folder, f"08-verification/round-{round_}-mutation.xml",
+                                     {"QA_MUTANTS": json.dumps(mutants)})
+        if error:
+            findings.append({"rule": "A009", "test": "-", "message": f"the mutation run did not complete: {error}"})
+        for name, targets in mutants.items():
+            if outcomes.get(name, False):
+                survived.append(name)
+                findings.append({"rule": "A011", "test": name,
+                                 "message": f"still passes when the expected result {targets} is removed from the page: "
+                                            "its assertions do not check what the scenario expects"})
+    return {"mutated": len(mutants), "killed": len(mutants) - len(survived), "survived": survived,
+            "not_mutated": not_mutated, "targets": mutants, "findings": findings}
+
+
+def _run_suite(ctx: Context, folder: str, report: str, extra_env: dict[str, str] | None = None) -> tuple[dict[str, bool], str]:
     """Run the suite once. Returns the outcome per test and, if it could not run, why."""
-    report = f"08-verification/round-{round_}-run-{run}.xml"
     target = ctx.store.reserve(ACTOR, report)
-    env = os.environ | {"SUT_BASE_URL": ctx.base_url, "QA_TESTDATA": str(ctx.spec.testdata_path),
+    env = os.environ | (extra_env or {}) | {"SUT_BASE_URL": ctx.base_url, "QA_TESTDATA": str(ctx.spec.testdata_path),
                         "QA_FIELDS": str(ctx.spec.catalog.path), "QA_RUN_TAG": ctx.tag,
                         "PYTHONDONTWRITEBYTECODE": "1", "HEADED": "0" if ctx.settings.headless else "1"}
     directory = ctx.store.path(folder)
     command = [sys.executable, "-m", "pytest", str(directory), "-c", str(directory / "pytest.ini"),
-               "--rootdir", str(directory), "-q", f"--junitxml={target}", "-o", "junit_family=xunit2"]
+               "--rootdir", str(directory), "-q", "--tb=short", f"--junitxml={target}", "-o", "junit_family=xunit2"]
     try:
         done = subprocess.run(command, cwd=directory, env=env, capture_output=True, text=True, timeout=300)
     except subprocess.TimeoutExpired:
         return {}, "pytest timed out"
     if not target.exists():
         return {}, (done.stdout + done.stderr).strip()[-300:]
+    # A failing test's report can quote fixture values. Short tracebacks leave them out, and the file is
+    # redacted before it is recorded, so test data secrets never reach the run directory.
+    target.write_text(ctx.spec.redact(target.read_text(encoding="utf-8")), encoding="utf-8", newline=chr(10))
     ctx.store.register(ACTOR, report)
     outcomes = junit_outcomes(target.read_text(encoding="utf-8"))
     return outcomes, "" if outcomes else (done.stdout + done.stderr).strip()[-300:]
@@ -133,7 +179,7 @@ def make_verifier(ctx: Context):
         if not findings:  # generated code is only executed after it passes the static review
             errors = []
             for run in range(1, ctx.settings.flake_runs + 1):
-                outcomes, error = _run_suite(ctx, folder, round_, run)
+                outcomes, error = _run_suite(ctx, folder, f"08-verification/round-{round_}-run-{run}.xml")
                 runs.append(outcomes)
                 errors.append(error)
             names = sorted({name for outcomes in runs for name in outcomes})
@@ -147,10 +193,14 @@ def make_verifier(ctx: Context):
                     findings.append({"rule": "A010", "test": name,
                                      "message": f"{kind}: passed {sum(passed)} of {len(passed)} runs against the build "
                                                 "where the manual execution passed"})
+        mutation = None
+        if runs and not findings:  # only a suite that is stable is worth mutating
+            mutation = _mutation_check(ctx, state, folder, round_, approved, sorted(runs[0]))
+            findings += mutation.pop("findings")
         verdict = "REJECTED" if findings else "VERIFIED"
         tests = {name: [outcomes.get(name, False) for outcomes in runs] for outcomes in runs[:1] for name in outcomes}
         verification = {"round": round_, "verdict": verdict, "static_review": "clean" if runs else "findings",
-                        "runs": len(runs), "tests": tests, "findings": findings, "folder": folder, "file": TEST_FILE}
+                        "runs": len(runs), "tests": tests, "mutation": mutation, "findings": findings, "folder": folder, "file": TEST_FILE}
         ctx.store.write_json(ACTOR, f"08-verification/round-{round_}.json", verification)
         ctx.audit.record(ACTOR, "gate.verification", round=round_, verdict=verdict,
                          rules=sorted({finding["rule"] for finding in findings}))

@@ -9,7 +9,7 @@ Feature: Tessera Store
     Then the URL should contain "account.html"
     And the user should see "You are logged in"
 
-  @TC-002 @REQ-001 @AC-001-2
+  @TC-002 @REQ-001 @AC-001-2 @negative
   Scenario: Login is rejected for a wrong password
     Given the user is on the "login" page
     When the user types "{{standard_username}}" into the "Username" field
@@ -24,14 +24,14 @@ Feature: Tessera Store
     When the user clicks the "Add Mechanical keyboard to cart" button
     Then the user should see "Cart: 1 item"
 
-  @TC-004 @REQ-003 @AC-003-1
+  @TC-004 @REQ-003 @AC-003-1 @boundary
   Scenario: An order just below the threshold pays flat shipping
     Given the user is on the "shipping" page
     When the user types "99.99" into the "Order subtotal" field
     And the user clicks the "Calculate shipping" button
     Then the user should see "Shipping: $9.90"
 
-  @TC-005 @REQ-003 @AC-003-2
+  @TC-005 @REQ-003 @AC-003-2 @boundary
   Scenario: An order of exactly the threshold ships free
     Given the user is on the "shipping" page
     When the user types "100.00" into the "Order subtotal" field
@@ -46,3 +46,10 @@ Feature: Tessera Store
     And the user types "{{fake.customer_phone}}" into the "Phone" field
     And the user clicks the "Create account" button
     Then the user should see "Account created for {{fake.customer_name}}"
+
+  @TC-007 @REQ-003 @AC-003-3 @boundary
+  Scenario: An order just above the threshold ships free
+    Given the user is on the "shipping" page
+    When the user types "100.01" into the "Order subtotal" field
+    And the user clicks the "Calculate shipping" button
+    Then the user should see "Shipping: free"

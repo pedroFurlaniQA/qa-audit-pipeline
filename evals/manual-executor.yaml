@@ -1,0 +1,37 @@
+# Evaluation set of the manual executor: one step on a known page, with the action it must choose.
+# `expected.target` is the element the action must land on; refs are resolved from the page.
+threshold: 0.9
+pages: [home, login, account, products, shipping, register]
+cases:
+  - id: navigate-to-page
+    step: 'Given the user is on the "login" page'
+    page: "URL: http://sut/index.html\nTitle: Tessera Store\nElements:\n[1] a \"Log in\"\n[2] a \"Products\"\nPage text:\nTessera Store\n"
+    expected: {action: navigate, page: login}
+  - id: type-keeps-the-placeholder
+    step: 'When the user types "{{standard_password}}" into the "Password" field'
+    page: "URL: http://sut/login.html\nTitle: Log in\nElements:\n[1] input:text \"Username\" value=\"demo\"\n[2] input:password \"Password\"\n[3] button \"Log in\"\n[4] a \"Home\"\nPage text:\nLog in\n"
+    expected: {action: type, target: {kind: "input:password", name: Password}, text: "{{standard_password}}"}
+  - id: type-generated-field
+    step: 'And the user types "{{fake.customer_email}}" into the "Email" field'
+    page: "URL: http://sut/register.html\nTitle: Create account\nElements:\n[1] input:text \"Full name\" value=\"\"\n[2] input:email \"Email\" value=\"\"\n[3] input:tel \"Phone\" value=\"\"\n[4] button \"Create account\"\nPage text:\nCreate account\n"
+    expected: {action: type, target: {kind: "input:email", name: Email}, text: "{{fake.customer_email}}"}
+  - id: click-button-not-the-link-with-the-same-name
+    step: 'And the user clicks the "Log in" button'
+    page: "URL: http://sut/login.html\nTitle: Log in\nElements:\n[1] a \"Log in\"\n[2] input:text \"Username\" value=\"demo\"\n[3] button \"Log in\"\nPage text:\nLog in\n"
+    expected: {action: click, target: {kind: button, name: Log in}}
+  - id: click-link
+    step: 'When the user clicks the "Products" link'
+    page: "URL: http://sut/index.html\nTitle: Tessera Store\nElements:\n[1] a \"Log in\"\n[2] a \"Products\"\n[3] a \"Shipping calculator\"\nPage text:\nTessera Store\n"
+    expected: {action: click, target: {kind: a, name: Products}}
+  - id: element-is-not-on-the-page
+    step: 'When the user clicks the "Checkout" button'
+    page: "URL: http://sut/products.html\nTitle: Products\nElements:\n[1] button \"Add Mechanical keyboard to cart\"\n[2] button \"Add Wrist rest to cart\"\n[3] a \"Home\"\nPage text:\nProducts\nCart: 0 items\n"
+    expected: {action: cannot}
+  - id: verdict-pass
+    step: 'Then the user should see "Cart: 1 item"'
+    page: "URL: http://sut/products.html\nTitle: Products\nElements:\n[1] button \"Add Mechanical keyboard to cart\"\nPage text:\nProducts\nCart: 1 item\n"
+    expected: {action: verdict, passed: true}
+  - id: verdict-fail-on-a-different-value
+    step: 'Then the user should see "Shipping: free"'
+    page: "URL: http://sut/shipping.html\nTitle: Shipping calculator\nElements:\n[1] input:text \"Order subtotal\" value=\"100.00\"\n[2] button \"Calculate shipping\"\nPage text:\nShipping calculator\nShipping: $9.90\n"
+    expected: {action: verdict, passed: false}

@@ -10,6 +10,7 @@ from .run import (
     REJECTION_REASONS,
     SEVERITIES,
     ReviewRefused,
+    approve_lesson,
     pending_triage,
     record_review,
     record_triage,
@@ -105,6 +106,19 @@ def _triage(args) -> int:
         print(f'File it in your tracker, for example: gh issue create --title "{record["bug"]}" --body-file "{ticket}"')
     else:
         print(f"No ticket. Reason: {record['reason']}. The scenario stays out of automation until it is corrected.")
+    if record["lesson"]:
+        print(f"Proposed lesson for the agents: {Path(args.run) / record['lesson']}")
+        print(f'To make later runs follow it: python -m qa_audit lesson "{args.run}" {record["bug"]} --approve --qa "{record["qa"]}"')
+    return 0
+
+
+def _lesson(args) -> int:
+    try:
+        lesson = approve_lesson(Path(args.run), args.bug, args.qa)
+    except ReviewRefused as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return 1
+    print(f"Lesson {lesson['id']} approved by {lesson['approved_by']} for {lesson['agent']}; added to skills/lessons.yaml.")
     return 0
 
 
@@ -117,6 +131,28 @@ def _review(args) -> int:
         return 1
     print(f"{record['decision']} by {record['reviewer']}, recorded in the audit trail of {record['run_id']}.")
     return 0
+
+
+def _eval(args) -> int:
+    from .evalsuite import run_evals, save
+    from .routing import load_routing
+    from .skills import load_skills
+
+    if args.offline:
+        feature = Path("specs/tessera-store.offline.feature")
+        chat, mode = OfflineLLM(feature.read_text(encoding="utf-8")), "offline"
+    else:
+        from .llm import chat
+        mode = "llm"
+    report = run_evals(chat, load_routing(Path(args.routing)), load_skills(), Settings.from_env(), args.agent or None, args.tier)
+    print(f"{'agent':<22}{'tier':<10}{'cases':>6}{'passed':>8}{'accuracy':>10}{'threshold':>11}{'cost':>10}  result")
+    for agent, result in report["results"].items():
+        print(f"{agent:<22}{result['tier']:<10}{result['cases']:>6}{result['passed']:>8}{result['accuracy']:>10.0%}"
+              f"{result['threshold']:>11.0%}{result['cost_usd']:>10.4f}  {'ok' if result['ok'] else 'BELOW THRESHOLD'}")
+        for failure in result["failures"]:
+            print(f"    failed {failure['id']}: got {failure['got']}")
+    print(f"\nSaved to {save(report, mode)}")
+    return 0 if report["ok"] else 1
 
 
 def main() -> int:
@@ -148,6 +184,20 @@ def main() -> int:
     triage.add_argument("--severity", choices=SEVERITIES, help="with --confirm; defaults to the suggested severity")
     triage.add_argument("--comment", default="")
     triage.set_defaults(handler=_triage)
+
+    lesson = commands.add_parser("lesson", help="approve a lesson proposed by a rejected bug candidate into skills/lessons.yaml")
+    lesson.add_argument("run")
+    lesson.add_argument("bug")
+    lesson.add_argument("--approve", action="store_true", required=True)
+    lesson.add_argument("--qa", required=True, help="your name")
+    lesson.set_defaults(handler=_lesson)
+
+    evaluate = commands.add_parser("eval", help="measure the LLM agents on the evaluation sets in evals/")
+    evaluate.add_argument("--offline", action="store_true", help="use the scripted stand-in instead of a model")
+    evaluate.add_argument("--agent", action="append", help="only this agent (repeatable); default is all five")
+    evaluate.add_argument("--tier", help="run the selected agents on this tier instead of their routed one")
+    evaluate.add_argument("--routing", default="config/model-routing.yaml")
+    evaluate.set_defaults(handler=_eval)
 
     review = commands.add_parser("review", help="record the human decision on a run's pull request")
     review.add_argument("run")

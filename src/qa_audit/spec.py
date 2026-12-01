@@ -11,6 +11,7 @@ from .fakedata import Catalog, load_catalog
 PLACEHOLDER = re.compile(r"\{\{([\w.]+)\}\}")
 FAKE = "fake."  # {{fake.<field>}} is generated; any other {{name}} comes from the test data file
 RISKS = ("high", "medium", "low")
+TECHNIQUES = ("boundary", "negative", "equivalence")  # test design techniques a requirement can demand
 
 
 class SpecError(ValueError):
@@ -105,6 +106,14 @@ def load_spec(path: Path, database: Path | None = None) -> Spec:
             seen.add(item["id"])
         if any(not ac.get("text") for ac in criteria):
             raise SpecError(f"{path.name}: every acceptance criterion of {req['id']} needs a text")
+        unknown = [technique for technique in req.get("techniques", []) if technique not in TECHNIQUES]
+        if unknown:
+            raise SpecError(f"{path.name}: {req['id']} asks for unknown techniques {unknown}; use {TECHNIQUES}")
+        for boundary in req.get("boundaries", []):
+            if not all(str(boundary.get(key, "")).strip() for key in ("field", "value", "below", "above")):
+                raise SpecError(f"{path.name}: every boundary of {req['id']} needs field, value, below and above")
+        if req.get("boundaries") and "boundary" not in req.get("techniques", []):
+            raise SpecError(f"{path.name}: {req['id']} declares boundaries, so its techniques must include boundary")
 
     testdata_path, testdata, secrets = path, {}, ()
     if raw.get("test_data"):

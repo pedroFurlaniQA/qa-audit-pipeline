@@ -1,0 +1,94 @@
+{
+  "home": [
+    {
+      "kind": "a",
+      "name": "Log in"
+    },
+    {
+      "kind": "a",
+      "name": "Products"
+    },
+    {
+      "kind": "a",
+      "name": "Shipping calculator"
+    },
+    {
+      "kind": "a",
+      "name": "Create account"
+    }
+  ],
+  "login": [
+    {
+      "kind": "input:text",
+      "name": "Username"
+    },
+    {
+      "kind": "input:password",
+      "name": "Password"
+    },
+    {
+      "kind": "button",
+      "name": "Log in"
+    },
+    {
+      "kind": "a",
+      "name": "Home"
+    }
+  ],
+  "account": [
+    {
+      "kind": "a",
+      "name": "Home"
+    }
+  ],
+  "products": [
+    {
+      "kind": "button",
+      "name": "Add Mechanical keyboard to cart"
+    },
+    {
+      "kind": "button",
+      "name": "Add Wrist rest to cart"
+    },
+    {
+      "kind": "a",
+      "name": "Home"
+    }
+  ],
+  "shipping": [
+    {
+      "kind": "input:text",
+      "name": "Order subtotal"
+    },
+    {
+      "kind": "button",
+      "name": "Calculate shipping"
+    },
+    {
+      "kind": "a",
+      "name": "Home"
+    }
+  ],
+  "register": [
+    {
+      "kind": "input:text",
+      "name": "Full name"
+    },
+    {
+      "kind": "input:email",
+      "name": "Email"
+    },
+    {
+      "kind": "input:tel",
+      "name": "Phone"
+    },
+    {
+      "kind": "button",
+      "name": "Create account"
+    },
+    {
+      "kind": "a",
+      "name": "Home"
+    }
+  ]
+}

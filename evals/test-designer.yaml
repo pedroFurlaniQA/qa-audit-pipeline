@@ -1,0 +1,7 @@
+# Evaluation set of the test designer: a spec, and the bar its first draft has to clear.
+# A case passes when the feature file gets through the design gate with no findings on the
+# first attempt: valid Gherkin, vocabulary only, every criterion covered, techniques applied.
+threshold: 0.9
+cases:
+  - id: tessera-store-first-draft-passes-the-gate
+    spec: ../specs/tessera-store.yaml

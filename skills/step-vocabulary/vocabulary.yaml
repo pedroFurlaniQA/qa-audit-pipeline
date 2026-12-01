@@ -1,0 +1,36 @@
+# The only sentences a scenario step may use. This file is the single source: the skill text
+# shown to the agents, the design gate (rule G014), the offline stand-in and the mapping to
+# automated code are all derived from it.
+#
+# role: action    -> allowed in Given / When steps; the executor performs it in the browser
+# role: assertion -> allowed in Then steps; the executor and the checker judge it
+# "<name>" marks a value in double quotes; "<text>" may be empty, the others may not.
+steps:
+  - id: open_page
+    role: action
+    sentence: 'the user is on the "<page>" page'
+    automation: 'page.goto(f"{base_url}<path of the page>")'
+  - id: type
+    role: action
+    sentence: 'the user types "<text>" into the "<label>" field'
+    automation: 'page.get_by_label("<label>", exact=True).fill(<text>)'
+  - id: click_button
+    role: action
+    sentence: 'the user clicks the "<name>" button'
+    automation: 'page.get_by_role("button", name="<name>", exact=True).click()'
+  - id: click_link
+    role: action
+    sentence: 'the user clicks the "<name>" link'
+    automation: 'page.get_by_role("link", name="<name>", exact=True).click()'
+  - id: see
+    role: assertion
+    sentence: 'the user should see "<expected>"'
+    automation: 'expect(page.get_by_text(<expected>).first).to_be_visible()'
+  - id: not_see
+    role: assertion
+    sentence: 'the user should not see "<expected>"'
+    automation: 'expect(page.get_by_text(<expected>).first).not_to_be_visible()'
+  - id: url_contains
+    role: assertion
+    sentence: 'the URL should contain "<expected>"'
+    automation: 'expect(page).to_have_url(re.compile(<expected, escaped>))'

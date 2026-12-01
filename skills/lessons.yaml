@@ -1,0 +1,11 @@
+# Lessons the agents carry from one run to the next. Owned and approved by the QA engineer.
+#
+# A lesson starts as a proposal: when a bug candidate is rejected in triage as a test error or
+# an unclear requirement, the pipeline writes a proposed lesson from the QA's comment. It only
+# takes effect when a person approves it into this file:
+#
+#   python -m qa_audit lesson runs/<run id> BUG-001 --approve --qa "Your Name"
+#
+# Each lesson is appended to the instructions of the agent named in `agent`, on every run.
+# Keep them few and specific; delete one when the skill itself has been corrected.
+lessons: []

@@ -31,10 +31,10 @@ Then the user should see "Shipping: free"
 
 ## Evidence
 
-- Video: `runs/20261201-111142-a157/05-bugs/BUG-001/reproduction.webm`
-- Screenshot: `runs/20261201-111142-a157/05-bugs/BUG-001/evidence.png`
-- Scenario, runnable on its own: `runs/20261201-111142-a157/05-bugs/BUG-001/scenario.feature`
-- Full triage package: `runs/20261201-111142-a157/05-bugs/BUG-001/report.md`
+- Video: `runs/20261201-115140-f28f/05-bugs/BUG-001/reproduction.webm`
+- Screenshot: `runs/20261201-115140-f28f/05-bugs/BUG-001/evidence.png`
+- Scenario, runnable on its own: `runs/20261201-115140-f28f/05-bugs/BUG-001/scenario.feature`
+- Full triage package: `runs/20261201-115140-f28f/05-bugs/BUG-001/report.md`
 
 ## Triage note
 

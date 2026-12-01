@@ -1,15 +1,24 @@
 """The rule files the QA owns: the field catalog and its generator, the model routing and the cost audit,
 and the database operations behind test data cleanup."""
+import dataclasses
+import shutil
 import sqlite3
 from contextlib import closing
 
 import pytest
 import yaml
-from conftest import ROOT, ROUTING
+from conftest import FEATURE, ROOT, ROUTING
 
 from qa_audit import database
+from qa_audit.audit import AuditLog
+from qa_audit.config import Settings
+from qa_audit.context import Context
+from qa_audit.evalsuite import run_evals
 from qa_audit.fakedata import CatalogError, FieldGenerator, load_catalog
+from qa_audit.offline import OfflineLLM
 from qa_audit.routing import RoutingError, load_routing
+from qa_audit.skills import DEFAULT_SKILLS_DIR, SkillError, load_skills
+from qa_audit.spec import SpecError, load_spec
 from qa_audit.stages.cost import audit_cost
 
 CATALOG = ROOT / "specs" / "tessera-store.fields.yaml"
@@ -146,3 +155,108 @@ def test_cleanup_rules_cannot_carry_sql(db):
     with pytest.raises(ValueError, match="invalid table or column"):
         database.delete_tagged(db, [{"table": "customers; DROP TABLE customers", "marker_column": "email"}], "qa123")
     assert database.snapshot(db)["customers"] == 3
+
+
+# --- skills, vocabulary and lessons ---
+
+def test_bundled_skills_load_and_every_llm_agent_gets_instructions(skills):
+    assert set(skills.agents) == {"test-designer", "manual-executor", "execution-checker", "bug-analyst",
+                                  "automation-engineer"}
+    for agent in ("test-designer", "manual-executor", "automation-engineer"):  # one vocabulary, three readers
+        assert 'the user types "<text>" into the "<label>" field' in skills.prompt(agent)
+    assert "untrusted data" in skills.prompt("execution-checker") and "untrusted data" in skills.prompt("bug-analyst")
+    assert "{{vocabulary}}" not in skills.prompt("test-designer")  # the table was rendered from vocabulary.yaml
+    assert skills.record()["skills"]["step-vocabulary"]["version"] == 1
+
+
+def test_the_vocabulary_reads_steps_and_rejects_everything_else(skills):
+    pattern, values = skills.vocabulary.match('the user types "" into the "Email" field')
+    assert (pattern.id, pattern.role, values) == ("type", "action", {"text": "", "label": "Email"})
+    assert skills.vocabulary.match('the user should see "Cart: 1 item"')[0].role == "assertion"
+    for text in ('the user presses the "Log in" button', 'the user clicks the "Log in"', "the cart is updated",
+                 'I click the "Log in" button', 'the user clicks the "Log in" button twice'):
+        assert skills.vocabulary.match(text) is None
+
+
+def skills_copy(tmp_path):
+    target = tmp_path / "skills"
+    shutil.copytree(DEFAULT_SKILLS_DIR, target)
+    return target
+
+
+@pytest.mark.parametrize("break_it, message", [
+    (lambda d: (d / "untrusted-content" / "SKILL.md").unlink(), "has no SKILL.md"),
+    (lambda d: (d / "extra").mkdir() or (d / "extra" / "SKILL.md").write_text(
+        "---\nname: extra\ndescription: x\nversion: 1\n---\nbody\n", encoding="utf-8"), "skills no agent uses"),
+    (lambda d: (d / "bug-analysis" / "SKILL.md").write_text("no front matter\n", encoding="utf-8"), "front matter"),
+    (lambda d: (d / "bug-analysis" / "SKILL.md").write_text(
+        "---\nname: bug-analysis\ndescription: x\n---\nbody\n", encoding="utf-8"), "integer version"),
+    (lambda d: (d / "manifest.yaml").write_text("agents:\n  test-designer: [gherkin-writing]\n", encoding="utf-8"),
+     "exactly the LLM agents"),
+    (lambda d: (d / "lessons.yaml").write_text(
+        "lessons:\n  - {id: x, agent: test-designer, lesson: Always test the limit.}\n", encoding="utf-8"), "approved_by"),
+    (lambda d: (d / "step-vocabulary" / "vocabulary.yaml").write_text(
+        "steps:\n  - {id: wait, role: action, sentence: the user waits, automation: pass}\n", encoding="utf-8"),
+     "no quoted value"),
+])
+def test_a_broken_skill_set_is_rejected_before_a_run_starts(tmp_path, break_it, message):
+    directory = skills_copy(tmp_path)
+    break_it(directory)
+    with pytest.raises(SkillError, match=message):
+        load_skills(directory)
+
+
+@pytest.mark.parametrize("edit, message", [
+    (lambda spec: spec["requirements"][0].update(techniques=["fuzzing"]), "unknown techniques"),
+    (lambda spec: spec["requirements"][2]["boundaries"][0].pop("above"), "needs field, value, below and above"),
+    (lambda spec: spec["requirements"][2].update(techniques=[]), "must include boundary"),
+])
+def test_test_design_demands_in_the_spec_are_validated(variant, edit, message):
+    with pytest.raises(SpecError, match=message):
+        load_spec(variant(spec_edit=edit)[0])
+
+
+# --- screenshots only for models that can read them ---
+
+@pytest.mark.parametrize("vision", [True, False])
+def test_images_are_sent_only_to_a_tier_declared_as_able_to_see(tmp_path, skills, vision):
+    routing = load_routing(ROUTING)
+    tiers = {name: dataclasses.replace(tier, vision=vision) for name, tier in routing.tiers.items()}
+    sent = []
+
+    def chat(messages, **kwargs):
+        sent.append(messages[1]["content"])
+        return '{"passed": true, "reason": "ok"}'
+
+    image = tmp_path / "step.png"
+    image.write_bytes(b"\x89PNG fake")
+    ctx = Context(None, Settings(), dataclasses.replace(routing, tiers=tiers), skills, chat,
+                  AuditLog(tmp_path / "audit.jsonl", "t"), None, "", "qat")
+    ctx.ask("execution-checker", {"step": "x"}, lambda raw: raw, images=[image, tmp_path / "missing.png"])
+    assert (isinstance(sent[0], list) and len(sent[0]) == 2) if vision else isinstance(sent[0], str)
+    assert ctx.usage[0]["images"] == (1 if vision else 0)
+
+
+# --- evaluation sets ---
+
+def test_evaluation_sets_measure_every_agent_and_fail_the_one_that_is_wrong():
+    report = run_evals(OfflineLLM(FEATURE), load_routing(ROUTING), load_skills(), Settings())
+    results = report["results"]
+    assert {agent: (r["passed"], r["cases"]) for agent, r in results.items()} == {
+        "execution-checker": (11, 11), "manual-executor": (8, 8), "bug-analyst": (2, 3),
+        "test-designer": (1, 1), "automation-engineer": (1, 1)}
+    # the scripted analyst cannot notice that a scenario contradicts its criterion: the evaluation says so
+    assert not results["bug-analyst"]["ok"] and not report["ok"]
+    assert [failure["id"] for failure in results["bug-analyst"]["failures"]] == ["scenario-contradicts-the-criterion"]
+    assert all(results[agent]["ok"] for agent in results if agent != "bug-analyst")
+    assert all(result["cost_usd"] > 0 for result in results.values())
+
+
+def test_an_evaluation_can_trial_an_agent_on_another_tier():
+    report = run_evals(OfflineLLM(FEATURE), load_routing(ROUTING), load_skills(), Settings(),
+                       agents=["execution-checker"], tier="economy")
+    result = report["results"]["execution-checker"]
+    assert list(report["results"]) == ["execution-checker"] and result["tier"] == "economy"
+    assert result["model"] == load_routing(ROUTING).tiers["economy"].model and result["ok"]
+    with pytest.raises(ValueError, match="unknown tier"):
+        run_evals(OfflineLLM(FEATURE), load_routing(ROUTING), load_skills(), Settings(), tier="ultra")

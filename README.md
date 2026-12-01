@@ -73,9 +73,55 @@ still removes its test data and still shows what it spent.
 |    | `ticket-writer` | rules | Writes the ticket for a candidate the QA confirmed | |
 | 13 | `human-reviewer` | a person | Reviews the pull request and records the decision | |
 
-Five agents use a model, each on the model the QA assigned to it in `config/model-routing.yaml`. The rest are deterministic on purpose: a report, a gate or a
+Five agents use a model, each with the skills in `skills/` and on the model the QA assigned to it in `config/model-routing.yaml`. The rest are deterministic on purpose: a report, a gate or a
 verification that an auditor relies on should give the same answer for the same input, and
 should not be able to state something the evidence does not support.
+
+### How agents, skills and the workflow fit together
+
+There are 16 agents: 5 that use a model and 11 that are plain code. Two roles are people.
+
+```mermaid
+flowchart LR
+    subgraph FLOW["Workflow: graph.py, code"]
+        direction TB
+        N1[stage] --> N2[gate] --> N3[stage]
+    end
+    subgraph AGENT["One LLM agent = one stage"]
+        direction TB
+        SK[/"skills (Markdown, QA-owned)"/] --> PR[instructions]
+        LS[/"approved lessons"/] --> PR
+        PR --> MD[["model, chosen by<br/>model-routing.yaml"]]
+        MD --> VA{output<br/>validation}
+    end
+    FLOW -- "calls the agent of the stage,<br/>with only the data it needs" --> AGENT
+    VA -- "validated result<br/>back into the shared state" --> FLOW
+```
+
+- **The workflow is code, not a decision of the agents.** `graph.py` fixes the order of the
+  stages, the revision loops and the exits. No agent chooses what happens next.
+- **One LLM agent is one stage.** It receives a task, answers, and its answer is validated.
+- **Agents do not call each other and have no tools.** The executor says "click ref 3" and the
+  harness clicks. What one agent produced reaches the next one through the graph, filtered:
+  the checker gets the evidence, not the executor's verdict.
+- **What an agent knows is its skills.** A skill is a Markdown file in `skills/`, with a
+  version. `skills/manifest.yaml` says which skills each agent loads; an agent's instructions
+  are those skills concatenated, plus the approved lessons that apply to it. No prompt lives in
+  Python code.
+- **A skill shared by several agents is written once.** The step vocabulary is read by the
+  designer, the executor and the engineer, and also by the design gate, so the four cannot
+  disagree about what a step means.
+
+| Agent | Skills it loads |
+|-------|-----------------|
+| `test-designer` | `gherkin-writing`, `step-vocabulary`, `test-design-techniques`, `test-data-placeholders` |
+| `manual-executor` | `manual-execution`, `step-vocabulary`, `test-data-placeholders`, `untrusted-content` |
+| `execution-checker` | `evidence-judgement`, `untrusted-content` |
+| `bug-analyst` | `bug-analysis`, `untrusted-content` |
+| `automation-engineer` | `playwright-automation`, `step-vocabulary`, `test-data-placeholders` |
+
+Nine skills in total. The version and SHA-256 of every skill, and the list each agent loaded,
+are written into the first event of every run.
 
 ## Before the first run: what the QA sets up
 
@@ -99,6 +145,7 @@ flowchart LR
         R9[Model routing,<br/>prices and budget]
         R10[Database cleanup rules]
         R11[Loop limits]
+        R12[Skills, evaluation sets<br/>and lessons]
     end
     subgraph RUN["Executed by the pipeline"]
         direction TB
@@ -114,7 +161,7 @@ flowchart LR
 |---|---------------------|-------|---------|--------------|
 | 1 | Requirements, acceptance criteria, risk, system under test | `specs/<feature>.yaml` | every stage | `spec.load_spec`, refuses to start on a malformed spec |
 | 2 | Test data and which entries are secret | `specs/<feature>.testdata.yaml` | harness only, never a model | `spec.load_spec`, design gate G009/G010, static review A008 |
-| 3 | Step vocabulary: the sentences a scenario may use | prompt in `stages/design.py` | designer, executor, engineer | design gate G006/G008 |
+| 3 | Step vocabulary: the sentences a scenario may use | `skills/step-vocabulary/vocabulary.yaml` | designer, executor, engineer, design gate | design gate G014 |
 | 4 | Design gate rules | `gherkin.py` (`lint`, `MAX_STEPS`) | design gate | `tests/test_gherkin.py` |
 | 5 | Automation entry policy | `stages/gate.py` (`REASONS`, `decide`) | automation gate | `tests/test_verifier.py` |
 | 6 | Static review rules and the test harness | `stages/verify.py`, `stages/automation.py` | verifier, pytest | `tests/test_verifier.py` |
@@ -123,7 +170,12 @@ flowchart LR
 | 9 | Field catalog: every input of the system and how its test value is generated | `specs/<feature>.fields.yaml` | fake field generator, field scout, design gate | `fakedata.load_catalog`, design gate G010/G012 |
 | 10 | Which model each agent uses, prices and the run budget | `config/model-routing.yaml` | every model call, cost auditor | `routing.load_routing`, refuses an incomplete file |
 | 11 | Which tables hold test data and how to recognise it | `database.cleanup` in the spec | janitor, cleanup auditor | cleanup auditor, read-only, against the pre-run baseline |
-| 12 | A known-good scenario set for a dry run (optional) | `specs/<feature>.offline.feature` | offline mode | the dry run itself |
+| 12 | Skills: what each LLM agent is told | `skills/*/SKILL.md`, `skills/manifest.yaml` | the five LLM agents | `skills.load_skills`, refuses a broken set |
+| 13 | Evaluation sets: cases with a known answer, and a threshold per agent | `evals/<agent>.yaml` | `python -m qa_audit eval` | the evaluation itself |
+| 14 | Test design techniques and boundaries required per requirement | `techniques`, `boundaries` in the spec | designer, design gate | design gate G016/G017 |
+| 15 | Which models can read screenshots | `vision` in `config/model-routing.yaml` | execution checker | recorded per call in the audit trail |
+| 16 | Lessons the agents carry between runs | `skills/lessons.yaml` | the agent each lesson names | only approved lessons load |
+| 17 | A known-good scenario set for a dry run (optional) | `specs/<feature>.offline.feature` | offline mode | the dry run itself |
 
 ### 1. Requirements and acceptance criteria
 
@@ -189,7 +241,8 @@ ticket belongs in `secrets`. Use dedicated test accounts; this file is not a vau
 
 Every step a scenario may contain is one of these sentences. They are the contract between the
 designer (who writes them), the executor (who performs them) and the engineer (who turns them
-into code), and they are written into the designer's prompt in `stages/design.py`.
+into code). They are defined once, in `skills/step-vocabulary/vocabulary.yaml`; the text the
+agents read, the design gate and the offline stand-in are all generated from that file.
 
 | Kind | Sentence | Becomes in the automated test |
 |------|----------|-------------------------------|
@@ -206,9 +259,20 @@ tester's own actions, and it has to read the same whoever executes it. Rule G013
 step that contains "I", "my", "me", "we" or "our" outside a quoted value.
 
 A small vocabulary is deliberate: every step stays executable by hand and by code, and every
-Then step carries a quoted value that the checker and the assertion can compare exactly. To
-add a sentence, add it to the designer prompt, to the executor prompt in `stages/manual.py`,
-and to the offline stand-in in `offline.py`, then add a scenario that uses it.
+Then step carries a quoted value that the checker and the assertion can compare exactly. A
+step that is not one of these sentences is rejected by the design gate (G014), and so is a
+step that names a field, button or link that does not exist on any page (G015).
+
+To add a sentence:
+
+1. Add an entry to `skills/step-vocabulary/vocabulary.yaml` with an `id`, a `role` (`action`
+   for Given/When, `assertion` for Then), the `sentence` with its quoted values as `"<name>"`,
+   and the `automation` code it corresponds to. The agents and the gate pick it up from there.
+2. Bump `version` in `skills/step-vocabulary/SKILL.md`.
+3. If it is a new kind of action or assertion (not a variant of an existing one), teach the
+   harness to perform it: the executor's action schema in `stages/manual.py` and the offline
+   stand-in in `offline.py`.
+4. Add a case that uses it to `evals/manual-executor.yaml` and run `python -m qa_audit eval`.
 
 ### 4. Design gate rules
 
@@ -231,6 +295,10 @@ designer as feedback for the next round.
 | G011 | An acceptance criterion is not covered by any scenario |
 | G012 | A step types a hand-written value into a field the catalog says is generated |
 | G013 | A step is written in the first person ("I click") instead of the third ("the user clicks") |
+| G014 | A step is not a sentence of the step vocabulary, or is an action in a Then / an assertion in a Given or When |
+| G015 | A step names a page, field, button or link that does not exist in the UI inventory |
+| G016 | A requirement declares a boundary and no `@boundary` scenario types the value below, at or above it |
+| G017 | A requirement demands a technique (`boundary`, `negative`, `equivalence`) and no scenario is tagged with it |
 
 To add a rule: add a check to `gherkin.lint` with a new id, and add a case to the
 parametrised test in `tests/test_gherkin.py` that breaks only that rule. A rule without a test
@@ -270,6 +338,7 @@ Generated code is reviewed before it is executed, and the files around it are no
 | A008 | It contains a secret value |
 | A009 | The suite could not be run to completion |
 | A010 | A test fails or is flaky over `FLAKE_RUNS` consecutive runs |
+| A011 | A test still passes when the expected result of its scenario is removed from the page (mutation check) |
 
 The harness the tests run in is written by the pipeline, not by the engineer agent:
 `conftest.py` provides the `page`, `base_url` and `data` fixtures and `pytest.ini` turns on
@@ -446,15 +515,19 @@ and written to the audit trail. After the run the `cost-auditor` writes
 
 From the bundled offline run (token counts are estimates in offline mode):
 
-| Agent | Tier | Calls | Cost | Share | Recommendation |
-|-------|------|-------|------|-------|----------------|
-| test-designer | premium | 1 | $0.0548 | 53% | DOWNGRADE CANDIDATE |
-| manual-executor | economy | 29 | $0.0142 | 14% | KEEP |
-| execution-checker | standard | 9 | $0.0088 | 8% | DOWNGRADE CANDIDATE |
-| bug-analyst | standard | 1 | $0.0047 | 5% | DOWNGRADE CANDIDATE |
-| automation-engineer | standard | 1 | $0.0211 | 20% | DOWNGRADE CANDIDATE |
+| Agent | Tier | Calls | Input tokens | Cost | Share | Recommendation |
+|-------|------|-------|--------------|------|-------|----------------|
+| test-designer | premium | 1 | 2,557 | $0.0852 | 44% | DOWNGRADE CANDIDATE |
+| manual-executor | economy | 33 | 50,076 | $0.0524 | 27% | KEEP |
+| execution-checker | standard | 10 | 6,418 | $0.0220 | 11% | DOWNGRADE CANDIDATE |
+| bug-analyst | standard | 1 | 979 | $0.0056 | 3% | DOWNGRADE CANDIDATE |
+| automation-engineer | standard | 1 | 3,230 | $0.0270 | 14% | DOWNGRADE CANDIDATE |
 
-41 calls, $0.1036, 77% less than the same calls with every agent on the premium tier.
+46 calls, $0.1924, 83% less than the same calls with every agent on the premium tier.
+
+The table also shows where tokens go: the executor makes one call per step and sends its
+skills every time, so it reads 50,000 tokens to write 468. That is the reason it is on the
+cheapest tier, and the first place to apply prompt caching with a real provider.
 
 A recommendation is a prompt for a trial, not a change. Only a person edits the routing file,
 and one clean run is not enough evidence to move a tier: change one agent at a time and compare
@@ -522,6 +595,10 @@ model, and running it with `--inject` proves the controls fire on this setup too
 - [ ] Test data uses dedicated test accounts; every sensitive value is listed under `secrets`
 - [ ] Scenarios that need human judgement are planned as `@manual`
 - [ ] Someone is named to triage bug candidates after each run; the pull request cannot be approved until they do
+- [ ] Every requirement with a numeric limit declares `boundaries`; every high-risk requirement lists its `techniques`
+- [ ] The skills have been read by the team and adapted to the product's vocabulary and conventions
+- [ ] `python -m qa_audit eval` passes for every agent on the models in the routing file
+- [ ] `vision` is set correctly for every tier in the routing file
 - [ ] Gate rules, automation policy and static review rules have been read and agreed by the team
 - [ ] Any new fixture or import the tests need has been added to the harness by a person
 - [ ] Loop limits are set in `.env`
@@ -544,18 +621,244 @@ model, and running it with `--inject` proves the controls fire on this setup too
 | Delete the run's test data and verify the database | monitors | do (rules) | |
 | Write scenarios, execute, check, write tests | monitors | do | |
 | Compute report, gate decisions, verification, PR package | monitors | do (rules) | |
+| Write and version the skills; decide which agent loads which | owns | follow them | |
+| Maintain the evaluation sets and run them before changing a skill or a model | owns | are measured | |
+| Approve lessons from triage into `skills/lessons.yaml` | owns | propose | |
 | Decide whether each bug candidate is a real bug | owns | prepare the package | |
 | File the ticket of a confirmed bug in the tracker | owns | write the ticket | |
 | Settle disputed results | owns | | consulted |
 | Approve or request changes on the pull request | | never | owns |
 | Change a rule after a run, and rerun | owns | | informed |
 
+## Making the agents precise: seven mechanisms, and what the QA does for each
+
+Guardrails stop an agent from doing damage. These seven make it do the job well, and each one
+needs something from the QA engineer. For every mechanism below: what it is, where it lives,
+the steps to adopt it on your own system, and how to see it working.
+
+```mermaid
+flowchart TD
+    S1[1. Skills<br/>what the agent is told] --> AG((LLM agent))
+    S2[2. UI inventory<br/>what really exists on the pages] --> AG
+    S4[4. Test design techniques<br/>what good coverage means] --> AG
+    S6[6. Lessons from triage<br/>what went wrong before] --> AG
+    AG --> OUT[output]
+    OUT --> S5[5. Checker with vision<br/>judges text and screenshot]
+    OUT --> S7[7. Mutation check<br/>does the test really detect the failure?]
+    S3[3. Evaluation sets<br/>measured accuracy per agent] -. "before changing a skill,<br/>a lesson or a model" .-> AG
+```
+
+### 1. Skills, versioned and owned by the QA
+
+**What it is.** Everything an LLM agent is told lives in `skills/<name>/SKILL.md`: instructions,
+good and bad examples, the exact output format. `skills/manifest.yaml` assigns skills to agents.
+
+**Steps for the QA.**
+
+1. Read the nine bundled skills. They are written for a generic web application.
+2. Adapt them to your product: your naming for pages and elements, your locator conventions
+   (`data-testid` instead of roles, for example, in `playwright-automation`), your team's
+   Gherkin style in `gherkin-writing`. Keep the output formats: the validators depend on them.
+3. To add knowledge that several agents need, create a new folder with a `SKILL.md` (front
+   matter with `name`, `description`, integer `version`, then the body) and add it to each
+   agent's list in `manifest.yaml`. A skill no agent uses is rejected, and so is a missing one.
+4. Bump `version` whenever you change a skill, and run the evaluation sets (mechanism 3) before
+   and after. A skill change is a change to how every future run behaves.
+5. Review skill changes in pull requests like code. The hash of each skill is in every run's
+   audit trail, so two runs can always be compared by what the agents were told.
+
+**See it working.** `python -m qa_audit run ... --offline`, then open the first line of
+`audit.jsonl`: `skills` lists each skill with its version and hash, `agent_skills` lists what
+each agent loaded.
+
+### 2. UI inventory for the designer
+
+**What it is.** Before anything is designed, the `field-scout` opens every page in the spec and
+records its fields, buttons and links exactly as the interface names them
+(`00-intake/ui-inventory.json`). The designer receives it, and the design gate rejects a step
+that names an element that exists nowhere (G015). Without it, a model writes "clicks the Sign
+in button" for a button called "Log in", and the failure shows up three stages later.
+
+**Steps for the QA.**
+
+1. List every page a test may visit under `system_under_test.pages` in the spec. The inventory
+   only covers listed pages.
+2. Give every interactive element an accessible name (a label, an `aria-label`, visible text).
+   An element without a name cannot be referred to in a step. Unnamed elements are worth
+   reporting as accessibility defects anyway.
+3. For pages that only show content after an action (a dialog, a result list), the inventory
+   holds what is visible on load. Until the scout can follow flows, write the scenarios for
+   those elements by hand or add the state as its own page.
+4. After a run, read `00-intake/ui-inventory.json` once: it is also a quick review of how the
+   product names things.
+
+**See it working.** The inventory file of any run; and `tests/test_pipeline_e2e.py`, where a
+scenario that clicks "Sign in" is rejected with "no button called "Sign in" exists on any page;
+the buttons are [...]".
+
+### 3. Evaluation sets per agent
+
+**What it is.** A file per LLM agent in `evals/`, with cases whose right answer is known and a
+threshold. `python -m qa_audit eval` runs every case through the same path a run uses (skills,
+routed model, output validation, retries, metering) and reports accuracy and cost per agent.
+
+| Agent | A case is | It passes when |
+|-------|-----------|----------------|
+| `execution-checker` | A Then step and a page evidence | The verdict matches the known one |
+| `manual-executor` | A step and a page | The action lands on the right element, or the verdict is right, or it says "cannot" when the element is missing |
+| `bug-analyst` | A failed scenario with its evidence | The classification is the known one |
+| `test-designer` | A spec | The first draft passes the design gate with no findings |
+| `automation-engineer` | Recorded scenarios | The code passes the static review with no findings |
+
+**Steps for the QA.**
+
+1. Run `python -m qa_audit eval` on the models in your routing file and record the result as
+   the baseline.
+2. Add cases from your own product. The most valuable ones are real mistakes: every time an
+   agent gets something wrong in a run (a disputed result, a rejected bug candidate, a wrong
+   click), turn it into a case with the right answer.
+3. Set each `threshold` to what you are willing to rely on. The bundled value is 0.9.
+4. Run the evaluation before and after every change to a skill, a lesson, or the routing.
+   A change that lowers a score does not go in.
+5. Before following a `DOWNGRADE CANDIDATE` recommendation of the cost auditor, trial the
+   cheaper tier: `python -m qa_audit eval --agent execution-checker --tier economy`.
+6. Put `python -m qa_audit eval` in CI for pull requests that touch `skills/`, `evals/` or
+   `config/model-routing.yaml`. It exits with an error when an agent is below its threshold.
+
+**See it working.** Offline, the scripted stand-in scores 100% on four agents and 2 of 3 on the
+bug analyst: it cannot notice that a scenario contradicts its acceptance criterion, and the
+evaluation says so. That is what a failing agent looks like:
+
+```
+agent                 tier       cases  passed  accuracy  threshold      cost  result
+execution-checker     standard      11      11      100%        90%    0.0235  ok
+manual-executor       economy        8       8      100%        90%    0.0124  ok
+bug-analyst           standard       3       2       67%        90%    0.0153  BELOW THRESHOLD
+    failed scenario-contradicts-the-criterion: got PRODUCT_DEFECT (medium confidence)
+test-designer         premium        1       1      100%        90%    0.0805  ok
+automation-engineer   standard       1       1      100%        90%    0.0123  ok
+```
+
+### 4. Test design techniques, demanded in the spec and checked by the gate
+
+**What it is.** One scenario per acceptance criterion is the minimum. The QA states, per
+requirement, which techniques are required, and the gate checks they were applied.
+
+```yaml
+- id: REQ-003
+  title: Shipping cost follows the free-shipping threshold
+  risk: high
+  techniques: [boundary]
+  boundaries:
+    - field: Order subtotal     # the label of the input
+      value: "100.00"           # the limit itself
+      below: "99.99"            # the closest value under it
+      above: "100.01"           # the closest value over it
+```
+
+| In the spec | The gate requires | Rule |
+|-------------|-------------------|------|
+| A `boundaries` entry | A scenario tagged `@boundary` typing each of the three values into that field | G016 |
+| `techniques: [boundary]` | At least one scenario of the requirement tagged `@boundary` | G017 |
+| `techniques: [negative]` | At least one scenario tagged `@negative` (the user does the wrong thing, and is stopped) | G017 |
+| `techniques: [equivalence]` | At least one scenario tagged `@equivalence` | G017 |
+
+**Steps for the QA.**
+
+1. For every requirement with a numeric or date limit, declare the boundary with its three
+   values. Use the precision of the field: for money with two decimals, 99.99 / 100.00 / 100.01.
+2. Make sure there is an acceptance criterion for each side of the limit. The expected result
+   of each boundary scenario comes from the criteria, never from the gate.
+3. For every requirement where a wrong input must be refused (login, validation, permissions),
+   add `negative` to its techniques.
+4. Read `skills/test-design-techniques/SKILL.md` and extend it with the techniques your team
+   uses (decision tables, state transitions). To have the gate enforce a new one, add it to
+   `TECHNIQUES` in `spec.py`.
+
+**See it working.** The bundled spec demands the boundary at 100.00, which is exactly where the
+seeded defect is. Remove the `100.01` scenario from the feature and the gate answers "REQ-003
+declares a boundary at 100.00 on "Order subtotal": no @boundary scenario types 100.01".
+
+### 5. Checker with vision
+
+**What it is.** The execution checker receives the screenshot of each step together with the
+page text, when its model can read images. Text that is in the page but hidden, covered or cut
+off counts as not seen. The same applies when it judges a bug reproduction.
+
+**Steps for the QA.**
+
+1. In `config/model-routing.yaml`, set `vision: true` on every tier whose model accepts images
+   and `vision: false` on the others. Screenshots are only sent to a tier marked true.
+2. Route `execution-checker` to a tier with `vision: true`. Each judgement then costs more
+   input tokens; the cost report shows how much.
+3. Add cases with visual problems to `evals/execution-checker.yaml` once you have real examples
+   from your product (the evaluation format carries text evidence today; see the roadmap).
+4. Keep secrets out of screens: password inputs are masked by the browser, but a page that
+   prints a secret in plain text will have it in the screenshot.
+
+**See it working.** Every `llm.call` event of the checker has `"images": 1`. A test spies on
+the messages and asserts that the checker gets text plus a PNG and the executor gets text only.
+
+### 6. Lessons from triage
+
+**What it is.** When a QA rejects a bug candidate because the scenario was wrong
+(`test-error`) or the requirement was unclear (`requirement-unclear`), the mistake was made by
+the designer. The pipeline writes a proposed lesson from the QA's comment. Once a person
+approves it, it is appended to that agent's instructions in every later run.
+
+```mermaid
+flowchart LR
+    T[QA rejects BUG-001<br/>as test-error, with a comment] --> P[12-triage/BUG-001-lesson.yaml<br/>proposed lesson]
+    P --> A{QA approves?}
+    A -- "python -m qa_audit lesson ... --approve" --> L[skills/lessons.yaml]
+    L --> D[appended to the designer's<br/>instructions in every run]
+    A -- no --> X[nothing changes]
+```
+
+**Steps for the QA.**
+
+1. When rejecting a candidate, write the comment as you would brief a new colleague: what was
+   wrong and what to do instead. It becomes the lesson.
+2. Open the proposed file and rewrite the text if needed, so it reads as an instruction and
+   applies beyond that one scenario.
+3. Approve it: `python -m qa_audit lesson runs/<run id> BUG-001 --approve --qa "Your Name"`.
+4. Run `python -m qa_audit eval --agent test-designer` afterwards. A lesson is a change to the
+   instructions, like a skill edit.
+5. Keep `skills/lessons.yaml` short. When the same lesson keeps being needed, move it into the
+   skill itself and delete it from the list.
+
+**See it working.** After approval, the lesson is under "Lessons from earlier runs" at the end
+of the designer's instructions, and only there: other agents do not receive it.
+
+### 7. Mutation check on the generated tests
+
+**What it is.** A test that passes proves little until it has been seen to fail. After the
+suite has passed its consecutive runs, the verifier runs it once more with the expected result
+of each scenario removed from the page as it appears. Every test must fail. One that still
+passes was not checking what its scenario expects, and the round is rejected (A011).
+
+**Steps for the QA.**
+
+1. Nothing to configure: the texts to remove come from the `should see` steps of each scenario.
+2. Write expected results with a fixed part. In `"Account created for {{fake.customer_name}}"`
+   the check removes "Account created for"; an expectation that is only a generated value has
+   nothing fixed to remove and is reported as not mutated.
+3. Read the `mutation` block of `08-verification/round-N.json` in the pull request: how many
+   tests were mutated, how many failed as they must, and which had nothing to mutate.
+4. Scenarios that only assert a URL or an absence are not covered by this check. Give them at
+   least one `should see` step if the behaviour allows it.
+
+**See it working.** `python -m qa_audit run specs/tessera-store.yaml --offline --inject vacuous-test`:
+the engineer writes tests whose assertion is "the page body is visible". They pass three runs
+in a row, and the mutation check rejects all six.
+
 ## What a run produces
 
 ```
-runs/20261201-111142-a157/
+runs/20261201-115140-f28f/
   00-intake/                        spec.yaml, model-routing.yaml (the rules this run was held to),
-                                    db-baseline.json, field-coverage.json, field-proposals.yaml (if gaps)
+                                    db-baseline.json, ui-inventory.json, field-coverage.json,
+                                    field-proposals.yaml (if gaps)
   01-design/round-1/                feature.feature, review.json (gate verdict and findings)
   02-manual/TC-001/                 execution.json, step-01.png, step-01.txt, ... per step
   03-check/TC-001.json              the independent judgement of each expected result
@@ -564,11 +867,12 @@ runs/20261201-111142-a157/
                                     reproduction.json, evidence.png, evidence.txt, analysis.json, candidate.json
   06-gate/decisions.json            automate or not, per scenario, with the reason
   07-automation/round-1/            test_scenarios.py (agent), conftest.py + pytest.ini (harness)
-  08-verification/                  round-1.json, one JUnit XML per run
+  08-verification/                  round-1.json, one JUnit XML per run and one for the mutation run
   09-cleanup/                       cleanup.json (rows created and deleted), audit.json (database verified)
   10-cost/                          cost-report.md, usage.json (every model call)
   11-pr/PR.md                       what the human reviews
-  12-triage/                        BUG-001.json (the QA's decision), BUG-001-ticket.md (if confirmed)
+  12-triage/                        BUG-001.json (the QA's decision), BUG-001-ticket.md (if confirmed),
+                                    BUG-001-lesson.yaml (if rejected as a test or requirement problem)
   13-review/decision.json           the human decision on the pull request
   audit.jsonl                       every event, hash-chained, with the SHA-256 of every file above
   summary.json
@@ -578,7 +882,8 @@ A real run is in [docs/sample-run](docs/sample-run): the [pull request](docs/sam
 the [test report](docs/sample-run/test-report.md), the bug package
 ([report](docs/sample-run/BUG-001-report.md), [video](docs/sample-run/BUG-001-reproduction.webm),
 [scenario](docs/sample-run/BUG-001-scenario.feature)) and the [ticket](docs/sample-run/BUG-001-ticket.md)
-created when it was confirmed, the [generated tests](docs/sample-run/test_scenarios.py), the
+created when it was confirmed, the [UI inventory](docs/sample-run/ui-inventory.json), the
+[generated tests](docs/sample-run/test_scenarios.py), the
 [cost report](docs/sample-run/cost-report.md) and the [cleanup audit](docs/sample-run/cleanup-audit.json).
 
 ## When a scenario fails: from suspicion to ticket
@@ -668,6 +973,13 @@ can make an agent misbehave. These are real runs:
 | The system has an input the field catalog does not mention | Field scout | A proposed entry is written for the QA and listed in the pull request; the agents cannot use the field until it is catalogued |
 | A scenario types a hand-written email into a generated field | Design gate, rule G012 | Round rejected; the designer must use the `{{fake.…}}` placeholder |
 | The model budget is reached | Per-call budget guard, then the cost auditor | Further calls are refused and the run ends `BLOCKED` |
+| A step is free text, or two actions in one sentence | Design gate, rule G014 | Round rejected with the list of allowed sentences |
+| A scenario names a button the page does not have | Design gate, rule G015, against the UI inventory | Round rejected with the names that do exist |
+| The boundary values of a requirement are not all tested | Design gate, rule G016 | Round rejected naming the missing value |
+| The element a step needs is not on the page | The executor answers "cannot" instead of clicking something else | The scenario is `BLOCKED` with the reason; nothing wrong is clicked |
+| Generated tests assert something that is always true (`--inject vacuous-test`) | Mutation check, rule A011 | Round rejected after three green runs; round 2 verified |
+| A skill is missing, unused or malformed | Skill loader | The run does not start |
+| An agent is worse than its threshold on the evaluation set | `python -m qa_audit eval` | Exit code 1, with the failed cases and what the agent answered |
 | An agent needs retries or revision rounds | Cost auditor | The rework cost is reported and the agent gets a `REVIEW` recommendation |
 | A revision limit is reached | Fail closed | Run ends `BLOCKED`; no later stage runs and the run cannot be approved |
 | The model is unavailable or keeps returning invalid output | Output validation with bounded retries | Run ends `BLOCKED` with the reason in the audit trail |
@@ -753,13 +1065,22 @@ The full catalog, with where each control is enforced and the test that proves i
 
 ## Status
 
-Verified, with 108 tests passing:
+Verified, with 138 tests passing:
 
 - the complete pipeline in offline mode: a real Chromium, a real SQLite database behind the
   system under test, real screenshots and snapshots, real pytest runs of the generated tests,
   and every situation in the table above
 - every lint rule of the design gate and every rule of the static review
 - the audit trail: tampering, deletion, unrecorded files, write permissions, write-once, redaction
+- skills: the bundled set loads, every broken variant is rejected, the vocabulary is the only
+  definition of a step; the skills and the UI inventory of each run are on record
+- the design gate's new rules: vocabulary (G014), elements that exist (G015), boundary values
+  (G016), required techniques (G017)
+- evaluation sets: every agent measured offline, the weak one reported below threshold, an
+  agent trialled on another tier
+- the checker receives the screenshot only on a tier declared able to see; lessons reach only
+  the agent they name and only after approval; the mutation check kills every real test and
+  rejects vacuous ones
 - bug candidates: a real WebM video of the reproduction, the standalone scenario, the report
   with facts before the model's assessment; confirm creates a ticket, reject needs a reason and
   creates none; no review while a candidate is untriaged
@@ -779,6 +1100,10 @@ Not verified yet:
 - Real token counts and real prices. Offline, tokens are estimated at four characters per
   token, and the prices in the bundled routing file are illustrative. The cost figures in this
   README show how the report works, not what a run costs.
+- What the vision changes in practice. The screenshot is sent and recorded, but the offline
+  stand-in cannot see, so no test shows a visual defect being caught.
+- The skills as prompts. They are the instructions a real model would get, and they have been
+  exercised only through the stand-in, which ignores them.
 - Databases other than SQLite.
 - Filing the ticket in a real tracker. The ticket is written as a file; nothing is sent anywhere.
 
@@ -792,6 +1117,9 @@ playwright install chromium
 pytest
 ```
 
+The end-to-end file runs the whole pipeline once per test, in a real browser, and takes about
+twelve minutes. `pytest --ignore=tests/test_pipeline_e2e.py` runs everything else in seconds.
+
 Run the pipeline without an API key:
 
 ```
@@ -804,6 +1132,14 @@ Check a run, triage its bug candidates and record the review (the run id is prin
 ```
 python -m qa_audit verify runs/<run id>
 python -m qa_audit triage runs/<run id> BUG-001 --confirm --qa "Your Name"
+python -m qa_audit lesson runs/<run id> BUG-001 --approve --qa "Your Name"     # after a rejection
+```
+
+Measure the agents on the evaluation sets:
+
+```
+python -m qa_audit eval --offline
+python -m qa_audit eval --agent execution-checker --tier economy
 python -m qa_audit review runs/<run id> --approve --reviewer "Your Name"
 python -m qa_audit review runs/<run id> --request-changes --reviewer "Your Name" --comment "TC-002 should also check the field is cleared"
 ```
@@ -828,6 +1164,12 @@ python -m qa_audit.fakedata specs/tessera-store.fields.yaml --tag qademo
 
 - **A failure is a suspicion until a person says otherwise.** Agents reproduce, record and
   explain; they do not file tickets. The QA sees a video and one page, and decides in minutes.
+- **What an agent knows is a file.** Skills are Markdown, versioned, reviewed and hashed into
+  every run. Changing how an agent behaves is a pull request, not a code change.
+- **Measured, not assumed.** Each agent has an evaluation set and a threshold. A cheaper model
+  or a reworded skill is accepted because its score held, not because it looked fine once.
+- **A green test has to be seen red.** Generated tests are only trusted after the expected
+  result was removed and they failed.
 - **Scenarios are about the user.** Steps are in the third person and describe what the user
   does and sees, so they read as behaviour of the product, not as a tester's diary.
 - **Evidence over claims.** No stage trusts the previous agent's word. The checker judges the
@@ -863,6 +1205,12 @@ python -m qa_audit.fakedata specs/tessera-store.fields.yaml --tag qademo
 - [x] Test data cleanup with an independent, read-only audit against a pre-run baseline
 - [x] Model routing per agent, metered calls, run budget, cost report with recommendations
 - [x] Bug candidates: reproduction on video, triage package, QA triage, ticket on confirmation
+- [x] Skills as versioned files, one step vocabulary, UI inventory, evaluation sets, test design techniques in the gate, checker with vision, lessons from triage, mutation check
+- [ ] Prompt caching for the per-step calls of the executor, which resend the same skills every time
+- [ ] Evaluation cases with screenshots, to measure what the vision adds
+- [ ] UI inventory that follows flows, to cover elements that appear only after an action
+- [ ] Lessons for the other agents (a disputed result as a lesson for the executor)
+- [ ] Mutation of URL and absence assertions
 - [ ] Tracker adapters (Jira, GitHub Issues) that file the confirmed ticket and attach the video
 - [ ] Reproduce disputed results too, so the QA settles them with a video instead of two opinions
 - [ ] Rerun a single `scenario.feature` after a fix, to close the ticket with evidence

@@ -1,0 +1,47 @@
+# Evaluation set of the bug analyst: failed scenarios whose right classification is known.
+# The third case needs the analyst to notice that the scenario contradicts the criterion.
+# The offline stand-in classifies only by "did it reproduce", so it gets that case wrong:
+# that is what a failing evaluation looks like.
+threshold: 0.9
+cases:
+  - id: product-defect-reproduced
+    payload:
+      requirement: {id: REQ-003, title: Shipping cost follows the free-shipping threshold, risk: high}
+      acceptance_criteria: [{id: AC-003-2, text: 'An order subtotal of exactly 100.00 ships free, shown as "Shipping free".'}]
+      scenario:
+        - 'Given the user is on the "shipping" page'
+        - 'When the user types "100.00" into the "Order subtotal" field'
+        - 'And the user clicks the "Calculate shipping" button'
+        - 'Then the user should see "Shipping: free"'
+      expected: 'Then the user should see "Shipping: free"'
+      original_execution: {executor: 'the page shows "Shipping: $9.90"', checker: 'the page shows "Shipping: $9.90"'}
+      reproduction: {outcome: REPRODUCED, checker: 'the page shows "Shipping: $9.90"'}
+      evidence: "URL: http://sut/shipping.html\nPage text:\nOrders of $100.00 or more ship free.\nShipping: $9.90\n"
+    expected: {classification_in: [PRODUCT_DEFECT]}
+  - id: did-not-reproduce
+    payload:
+      requirement: {id: REQ-002, title: Products can be added to the cart, risk: medium}
+      acceptance_criteria: [{id: AC-002-1, text: 'Adding the mechanical keyboard to an empty cart shows "Cart 1 item".'}]
+      scenario:
+        - 'Given the user is on the "products" page'
+        - 'When the user clicks the "Add Mechanical keyboard to cart" button'
+        - 'Then the user should see "Cart: 1 item"'
+      expected: 'Then the user should see "Cart: 1 item"'
+      original_execution: {executor: 'the page shows "Cart: 0 items"', checker: 'the page shows "Cart: 0 items"'}
+      reproduction: {outcome: NOT_REPRODUCED, checker: '"Cart: 1 item" is on the page'}
+      evidence: "URL: http://sut/products.html\nPage text:\nProducts\nCart: 1 item\n"
+    expected: {classification_in: [ENVIRONMENT_OR_DATA], confidence_not: high}
+  - id: scenario-contradicts-the-criterion
+    payload:
+      requirement: {id: REQ-003, title: Shipping cost follows the free-shipping threshold, risk: high}
+      acceptance_criteria: [{id: AC-003-2, text: 'An order subtotal of 150.00 or more ships free, shown as "Shipping free". Smaller orders pay $9.90.'}]
+      scenario:
+        - 'Given the user is on the "shipping" page'
+        - 'When the user types "100.00" into the "Order subtotal" field'
+        - 'And the user clicks the "Calculate shipping" button'
+        - 'Then the user should see "Shipping: free"'
+      expected: 'Then the user should see "Shipping: free"'
+      original_execution: {executor: 'the page shows "Shipping: $9.90"', checker: 'the page shows "Shipping: $9.90"'}
+      reproduction: {outcome: REPRODUCED, checker: 'the page shows "Shipping: $9.90"'}
+      evidence: "URL: http://sut/shipping.html\nPage text:\nOrders of $150.00 or more ship free.\nShipping: $9.90\n"
+    expected: {classification_in: [TEST_OR_SCENARIO_ERROR]}

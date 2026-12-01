@@ -1,8 +1,10 @@
 """What every stage needs: the spec, the settings, the model routing, the audit trail and the store."""
+import base64
 import json
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TypeVar
 
 from .audit import ArtifactStore, AuditLog
@@ -10,6 +12,7 @@ from .config import Settings
 from .fakedata import FieldGenerator
 from .llm import ChatFn, Reply, estimate_tokens
 from .routing import Routing
+from .skills import SkillSet
 from .spec import Spec
 
 T = TypeVar("T")
@@ -38,6 +41,7 @@ class Context:
     spec: Spec
     settings: Settings
     routing: Routing
+    skills: SkillSet
     chat: ChatFn
     audit: AuditLog
     store: ArtifactStore
@@ -58,22 +62,31 @@ class Context:
         with self._lock:
             return sum(call["cost_usd"] for call in self.usage)
 
-    def ask(self, agent: str, system: str, payload: dict, parse: Callable[[str], T]) -> T:
+    def ask(self, agent: str, payload: dict, parse: Callable[[str], T], images: Sequence[Path] = ()) -> T:
         """Call the model as `agent` and validate the reply with `parse` (which raises ValueError).
 
-        The model is the one the routing file assigns to this agent. Every call is metered.
+        The instructions are the agent's skills; the model is the one the routing file assigns to it.
+        `images` (screenshots) are sent only when that model's tier is declared as able to see them.
+        Every call is metered.
         An invalid reply is retried with the validation error, up to max_output_attempts.
         Provider errors count as failed attempts too. Nothing unvalidated leaves this method.
         """
         tier = self.routing.tier_for(agent)
-        messages = [{"role": "system", "content": system},
-                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False, indent=1)}]
+        text = json.dumps(payload, ensure_ascii=False, indent=1)
+        seen = [image for image in images if tier.vision and Path(image).exists()]
+        content = text if not seen else [{"type": "text", "text": text}] + [
+            {"type": "image_url", "image_url": {
+                "url": "data:image/png;base64," + base64.b64encode(Path(image).read_bytes()).decode("ascii")}}
+            for image in seen]
+        system = self.skills.prompt(agent)
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
         error = ""
         for attempt in range(1, self.settings.max_output_attempts + 1):
             if self.spent() >= self.routing.max_run_usd:
                 self.audit.record(agent, "guardrail.budget_exceeded", budget_usd=self.routing.max_run_usd)
                 raise StageBlocked(agent, f"the run budget of ${self.routing.max_run_usd:.2f} is spent")
-            raw, prompt = "", "".join(message["content"] for message in messages)
+            raw = ""
+            prompt = system + text + "".join(m["content"] for m in messages[2:])  # images are billed by the provider
             result, valid = None, False
             try:
                 raw = self.chat(messages, model=tier.model, agent=agent, timeout=self.settings.call_timeout)
@@ -86,18 +99,18 @@ class Context:
                 ]
             except Exception as exc:  # provider or network failure
                 error = f"model call failed: {type(exc).__name__}: {str(exc)[:200]}"
-            self._meter(agent, tier, prompt, raw, attempt, valid)
+            self._meter(agent, tier, prompt, raw, attempt, valid, len(seen))
             if valid:
                 return result
             self.audit.record(agent, "guardrail.output_rejected", attempt=attempt, error=error)
         raise StageBlocked(agent, f"no valid output after {self.settings.max_output_attempts} attempts ({error})")
 
-    def _meter(self, agent: str, tier, prompt: str, raw: str, attempt: int, valid: bool) -> None:
+    def _meter(self, agent: str, tier, prompt: str, raw: str, attempt: int, valid: bool, images: int = 0) -> None:
         measured = isinstance(raw, Reply)
         input_tokens = raw.input_tokens if measured else estimate_tokens(prompt)
         output_tokens = raw.output_tokens if measured else (estimate_tokens(raw) if raw else 0)
         call = {"agent": agent, "tier": tier.name, "model": tier.model, "attempt": attempt, "valid": valid,
-                "input_tokens": input_tokens, "output_tokens": output_tokens, "estimated": not measured,
+                "input_tokens": input_tokens, "output_tokens": output_tokens, "estimated": not measured, "images": images,
                 "cost_usd": round(tier.cost(input_tokens, output_tokens), 6)}
         with self._lock:
             self.usage.append(call)

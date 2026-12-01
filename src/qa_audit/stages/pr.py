@@ -119,6 +119,10 @@ def make_pr_builder(ctx: Context):
                 "- Every expected result was re-judged blind by a second agent; only confirmed passes were automated.",
                 "- The generated tests passed the static review before any of them was executed.",
                 f"- The suite passed {verification['runs']} consecutive runs." if verification else "- No automation in this run.",
+                (f"- Mutation check: with each scenario's expected result removed from the page, "
+                 f"{verification['mutation']['killed']} of {verification['mutation']['mutated']} tests failed, as they must."
+                 if verification and verification.get("mutation") else "- No mutation check in this run."),
+                "- Every scenario step is a sentence of the step vocabulary and names elements that exist in the UI inventory.",
                 "- No agent wrote outside its own area, and no artifact was overwritten.",
                 "- Generated field values came from the QA's field catalog, not from a model or a database.",
                 ("- The test data created by the run was deleted and the database was verified clean."

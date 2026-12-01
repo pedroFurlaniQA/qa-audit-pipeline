@@ -26,6 +26,7 @@ CLOSING = "test_data_janitor"  # where every path ends up: clean the data, audit
 class State(TypedDict, total=False):
     field_gaps: list[dict]
     stale_fields: list[str]
+    ui_inventory: dict[str, list[dict]]
     feature_text: str
     design_round: int
     design_findings: list[dict]

@@ -24,6 +24,10 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | C-15 | Bug reproduction: every failed scenario is replayed from the recorded actions in a clean session, on video, and the outcome is judged by the independent checker | Tickets for one-off failures; "reproduced" being someone's opinion | `stages/bugs.reproduce` | `test_a_failed_scenario_is_packaged_for_triage_with_video_report_and_scenario` |
 | C-16 | Human triage before any ticket: a bug candidate becomes a ticket only when a named QA engineer confirms it; a rejection needs a reason and a comment | Agents filing bugs that are test errors, unclear requirements or environment noise | `run.record_triage`, `agents.py` (`qa-triage`, `ticket-writer`) | `test_a_bug_candidate_becomes_a_ticket_only_when_a_qa_confirms_it`, `test_a_rejected_candidate_needs_a_reason_and_creates_no_ticket` |
 | C-17 | No sign-off over an undecided bug: the pull request review is refused while a candidate is untriaged | Approving automation while a suspected bug is still open and unowned | `run.record_review` | `test_human_review_is_recorded_once_and_only_on_an_intact_run` |
+| C-18 | Test design techniques: a declared boundary needs scenarios below, at and above it; a demanded technique needs a tagged scenario | Coverage that touches every criterion and still misses the limit where defects are | `gherkin.lint` (G016, G017), `spec.load_spec` | `test_each_rule_catches_its_violation` (gherkin), `test_test_design_demands_in_the_spec_are_validated` |
+| C-19 | Mutation check: with the expected result of its scenario removed from the page, every generated test must fail | Automated tests that are green and check nothing | `stages/verify._mutation_check`, harness `conftest.py` | `test_tests_that_pass_without_the_expected_result_are_rejected_by_mutation`, `test_real_tests_fail_when_the_expected_result_is_removed` |
+| C-20 | Measured agents: an evaluation set and a threshold per LLM agent, run through the same path as a run, with an exit code | Changing a skill, a lesson or a model on the strength of one good-looking run | `evalsuite.py`, `evals/*.yaml` | `test_evaluation_sets_measure_every_agent_and_fail_the_one_that_is_wrong`, `test_an_evaluation_can_trial_an_agent_on_another_tier` |
+| C-21 | Approved lessons: a rejected bug candidate proposes a lesson; it reaches an agent only after a named person approves it, and only the agent it names | The same design mistake repeated run after run, or agents rewriting their own instructions | `run.approve_lesson`, `skills.load_skills` | `test_a_rejected_candidate_needs_a_reason_and_creates_no_ticket` |
 
 ## Agent guardrails
 
@@ -37,7 +41,7 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | G-06 | Separation of duties: produced work is reviewed by a different actor | Self-review | `agents.py` (`reviews`) | `test_separation_of_duties_in_the_registry` |
 | G-07 | Secrets by reference: placeholders in scenarios and code, values resolved only by the harness, redaction in the trail and the evidence | Credentials in prompts, logs or generated code | `spec.Spec.resolve` / `redact`, `gherkin.lint` (G009), `verify` (A008) | `test_the_secret_never_reaches_a_prompt_or_the_run_directory` |
 | G-08 | Network containment: the browser aborts every request outside the system under test; navigation is by page name only | An agent wandering off, or page content steering it elsewhere | `browser.Browser._guard`, `stages/manual._parser` | covered indirectly by the end-to-end runs; a direct test is on the roadmap |
-| G-09 | Untrusted page content: prompts mark page text and evidence as data, not instructions | Prompt injection from the system under test | `stages/manual.SYSTEM`, `stages/check.SYSTEM` | not testable offline; to be measured with a real model |
+| G-09 | Untrusted page content: a skill shared by the executor, the checker and the bug analyst marks page text, evidence and screenshots as data, not instructions | Prompt injection from the system under test | `skills/untrusted-content/SKILL.md`, `skills/manifest.yaml` | `test_bundled_skills_load_and_every_llm_agent_gets_instructions` (the skill is loaded); the `instruction-in-the-page` evaluation case measures whether a model obeys it |
 | G-10 | Fixed harness: `conftest.py` and `pytest.ini` are written by the pipeline, with strict markers | Generated tests weakening their own environment | `stages/automation.py`, `agents.py` | `test_an_agent_cannot_write_outside_its_area` |
 | G-11 | Generated data only: values for catalogued fields come from the fake field generator; a hand-written value or an unknown placeholder is rejected | Real or model-invented personal data in scenarios, evidence and test code | `fakedata.py`, `gherkin.lint` (G010, G012) | `test_each_rule_catches_its_violation` (gherkin), `test_generated_values_follow_the_catalog_rules_and_carry_the_run_tag` |
 | G-12 | Satisfiable catalog: every field rule is exercised when the catalog is loaded | A run failing halfway on an impossible rule | `fakedata.load_catalog` | `test_an_inconsistent_catalog_is_rejected_when_it_is_loaded` |
@@ -46,6 +50,12 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | G-15 | Scoped deletion: the janitor deletes only rows carrying this run's tag, only in declared tables, with table and column names validated | Cleanup deleting pre-existing data, another run's data, or running injected SQL | `database.delete_tagged` | `test_cleanup_deletes_only_this_runs_rows_in_the_declared_tables`, `test_cleanup_rules_cannot_carry_sql` |
 | G-16 | Third-person scenarios: a step containing "I", "my", "me", "we" or "our" outside a quoted value is rejected | Scenarios written as a tester's actions instead of the user's behaviour | `gherkin.lint` (G013) | `test_each_rule_catches_its_violation` (gherkin), `test_first_person_words_inside_a_quoted_value_are_allowed` |
 | G-17 | Facts before the model's view: the bug report is computed from the execution and the evidence; the analyst's assessment is a separate, labelled section, validated against a schema, and optional | A model's guess being read as a finding, or a missing assessment blocking triage | `stages/bugs.py` (`_report`, `_parse`, `analyse`) | `test_a_failed_scenario_is_packaged_for_triage_with_video_report_and_scenario`, `test_the_triage_package_survives_an_analyst_that_gives_no_valid_answer` |
+| G-18 | Instructions are files: an agent's prompt is its skills from `skills/`, nothing in code; a missing, unused or malformed skill stops the run before it starts | Hidden or drifting prompts; an agent running without part of its instructions | `skills.load_skills`, `context.Context.ask` | `test_a_broken_skill_set_is_rejected_before_a_run_starts`, `test_bundled_skills_load_and_every_llm_agent_gets_instructions` |
+| G-19 | One step vocabulary: the agents' text, the design gate and the stand-in are generated from one file; a step outside it is rejected | Designer, executor and engineer disagreeing on what a step means | `skills.load_vocabulary`, `gherkin.lint` (G014) | `test_the_vocabulary_reads_steps_and_rejects_everything_else`, `test_each_rule_catches_its_violation` (gherkin) |
+| G-20 | Real elements only: steps may name only pages, fields, buttons and links found in the UI inventory | Scenarios built on guessed names, failing three stages later | `stages/intake.py`, `gherkin.lint` (G015) | `test_steps_may_only_name_elements_that_exist_in_the_ui`, `test_a_scenario_that_names_an_element_the_ui_does_not_have_is_rejected` |
+| G-21 | No guessing in the browser: when the element a step names is not on the page, the executor answers "cannot" and the scenario is blocked | A wrong click producing a misleading result | `stages/manual._parser`, `skills/manual-execution` | covered by the `element-is-not-on-the-page` evaluation case |
+| G-22 | Screenshots only where they can be read: images go to a model only when its tier is declared `vision: true`, and each call records how many were sent | Paying for images a model ignores, or sending them to one that fails on them | `context.Context.ask`, `routing.Tier` | `test_images_are_sent_only_to_a_tier_declared_as_able_to_see`, `test_the_checker_gets_the_screenshot_and_the_executor_does_not` |
+| G-23 | Secrets out of test reports: pytest runs with short tracebacks and its report is redacted before it is recorded | A failing generated test printing fixture values, including the test password, into the run | `stages/verify._run_suite` | `test_the_secret_never_reaches_a_prompt_or_the_run_directory` |
 
 ## Audit and integrity
 
@@ -58,6 +68,7 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | A-05 | Integrity before sign-off: a review is refused on a run that fails verification, is blocked, or already has a decision | Approving something other than what was produced | `run.record_review` | `test_human_review_is_recorded_once_and_only_on_an_intact_run` |
 | A-06 | Metered calls: every model call is an audit event with agent, model, tokens, cost and whether the reply was accepted | Cost figures that cannot be traced to calls | `context.Context._meter` | `test_every_model_call_is_metered_and_costed_by_agent` |
 | A-07 | Rule files on record: the spec and the routing file are copied into the run, and the hashes of the spec, test data, field catalog and routing file are in the first event | Not knowing which rules a run was approved under | `run.run_pipeline` | `test_every_model_call_is_metered_and_costed_by_agent` |
+| A-08 | Skills on record: the version and hash of every skill, the skills each agent loaded and the hash of the lessons file are in the first event | Not knowing what the agents were told in a given run | `skills.SkillSet.record`, `run.run_pipeline` | `test_the_run_records_the_skills_and_the_ui_inventory_it_used` |
 
 ## Known limits
 
@@ -81,3 +92,13 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 - Only failures confirmed by the checker become bug candidates. A disputed result goes to
   "needs human attention" without a video.
 - A confirmed candidate produces a ticket file. Nothing is sent to a tracker.
+- The UI inventory holds what each page shows on load. An element that appears only after an
+  action is not in it, so a correct step naming it would be rejected by G015; add that state
+  as a page of its own.
+- The mutation check removes expected texts. Tests whose scenario only asserts a URL or an
+  absence are reported as not mutated.
+- G-23 was found by C-19: the first mutation run made a generated test fail for the first
+  time, and pytest printed the fixtures, password included, into its report. The test for
+  G-07 caught it.
+- The evaluation sets are small and were written with the bundled product. They show the
+  mechanism; their scores say nothing about a real model until it is run on them.

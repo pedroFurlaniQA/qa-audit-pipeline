@@ -2,7 +2,7 @@
 import pytest
 
 from qa_audit.stages.gate import decide
-from qa_audit.stages.verify import junit_outcomes, static_findings
+from qa_audit.stages.verify import junit_outcomes, mutation_targets, static_findings
 
 GOOD = '''import re
 
@@ -75,3 +75,15 @@ def test_junit_outcomes_treat_skipped_as_not_passed():
 def test_automation_gate_policy(result, tags, reason):
     decision = decide({"tc": "TC-001", "result": result, "tags": tags})
     assert (decision["reason"], decision["automate"]) == (reason, reason == "ELIGIBLE")
+
+
+def test_mutation_targets_are_the_fixed_texts_a_scenario_expects_to_see(skills):
+    scenario = {"steps": [
+        {"kind": "when", "text": 'the user clicks the "Create account" button'},
+        {"kind": "then", "text": 'the URL should contain "account.html"'},  # a URL cannot be removed from a page
+        {"kind": "then", "text": 'the user should not see "Error"'},  # absence is not mutated
+        {"kind": "then", "text": 'the user should see "Account created for {{fake.customer_name}}"'},
+        {"kind": "then", "text": 'the user should see "Cart: 1 item"'},
+        {"kind": "then", "text": 'the user should see "{{fake.customer_name}}"'},  # nothing fixed to remove
+    ]}
+    assert mutation_targets(skills.vocabulary, scenario) == ["Account created for", "Cart: 1 item"]

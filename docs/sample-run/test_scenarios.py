@@ -78,3 +78,16 @@ def test_tc_006_a_visitor_creates_a_customer_account(page, base_url, data, fake)
     page.get_by_role("button", name="Create account", exact=True).click()
     # Then the user should see "Account created for {{fake.customer_name}}"
     expect(page.get_by_text(f"Account created for {fake['customer_name']}").first).to_be_visible()
+
+
+@pytest.mark.tc("TC-007")
+@pytest.mark.req("REQ-003")
+def test_tc_007_an_order_just_above_the_threshold_ships_free(page, base_url, data, fake):
+    # Given the user is on the "shipping" page
+    page.goto(f"{base_url}/shipping.html")
+    # When the user types "100.01" into the "Order subtotal" field
+    page.get_by_label("Order subtotal", exact=True).fill("100.01")
+    # And the user clicks the "Calculate shipping" button
+    page.get_by_role("button", name="Calculate shipping", exact=True).click()
+    # Then the user should see "Shipping: free"
+    expect(page.get_by_text("Shipping: free").first).to_be_visible()

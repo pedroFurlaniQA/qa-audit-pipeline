@@ -7,6 +7,7 @@ import yaml
 from qa_audit.config import Settings
 from qa_audit.offline import OfflineLLM
 from qa_audit.run import run_pipeline
+from qa_audit.skills import load_skills
 from qa_audit.spec import load_spec
 
 ROOT = Path(__file__).parent.parent
@@ -18,6 +19,11 @@ FEATURE = (ROOT / "specs" / "tessera-store.offline.feature").read_text(encoding=
 @pytest.fixture(scope="session")
 def spec():
     return load_spec(SPEC)
+
+
+@pytest.fixture(scope="session")
+def skills():
+    return load_skills()
 
 
 @pytest.fixture(scope="session")

@@ -5,17 +5,17 @@ from conftest import FEATURE
 from qa_audit.gherkin import GherkinError, lint, parse
 
 
-def rules(text: str, spec) -> set[str]:
-    return {finding["rule"] for finding in lint(parse(text), spec)}
+def rules(text: str, spec, skills, inventory=None) -> set[str]:
+    return {finding["rule"] for finding in lint(parse(text), spec, skills.vocabulary, inventory)}
 
 
-def test_bundled_feature_parses_and_passes_the_gate(spec):
+def test_bundled_feature_parses_and_passes_the_gate(spec, skills):
     feature = parse(FEATURE)
-    assert [scenario.tc for scenario in feature.scenarios] == ["TC-001", "TC-002", "TC-003", "TC-004", "TC-005", "TC-006"]
+    assert [scenario.tc for scenario in feature.scenarios] == ["TC-001", "TC-002", "TC-003", "TC-004", "TC-005", "TC-006", "TC-007"]
     first = feature.scenarios[0].as_dict()
     assert (first["requirements"], first["criteria"]) == (["REQ-001"], ["AC-001-1"])
     assert [step["kind"] for step in first["steps"]] == ["given", "when", "when", "when", "then", "then"]
-    assert lint(feature, spec) == []
+    assert lint(feature, spec, skills.vocabulary) == []
 
 
 @pytest.mark.parametrize("rule, old, new", [
@@ -34,31 +34,48 @@ def test_bundled_feature_parses_and_passes_the_gate(spec):
     ("G013", 'When the user clicks the "Add Mechanical keyboard to cart" button',
      'When I click the "Add Mechanical keyboard to cart" button'),  # first person
     ("G013", 'Then the user should see "Cart: 1 item"', 'Then my cart should show "Cart: 1 item"'),
+    ("G014", 'And the user clicks the "Log in" button', 'And the user presses the "Log in" button'),  # not in the vocabulary
+    ("G014", 'When the user clicks the "Add Mechanical keyboard to cart" button',
+     'When the user adds the keyboard and opens the cart'),  # two actions, free text
+    ("G014", 'And the URL should contain "login.html"', 'And the user clicks the "Home" link'),  # an action in a Then
+    ("G015", 'Given the user is on the "products" page', 'Given the user is on the "catalogue" page'),  # no such page
+    ("G016", '"100.01"', '"250.00"'),  # the value just above the limit is not tested
+    ("G016", "@TC-005 @REQ-003 @AC-003-2 @boundary", "@TC-005 @REQ-003 @AC-003-2"),  # typed, but not as a boundary test
+    ("G017", " @negative", ""),  # the requirement demands a negative scenario
     ("G012", 'the user types "{{fake.customer_email}}"', 'the user types "maria.silva@gmail.com"'),  # hand-written personal data
     ("G012", 'the user types "{{fake.customer_name}}" into', 'the user types "{{fake.customer_email}}" into'),  # the wrong field's value
 ])
-def test_each_rule_catches_its_violation(spec, rule, old, new):
+def test_each_rule_catches_its_violation(spec, skills, rule, old, new):
     assert old in FEATURE
-    assert rule in rules(FEATURE.replace(old, new), spec)
+    assert rule in rules(FEATURE.replace(old, new), spec, skills)
 
 
-def test_steps_out_of_order_and_too_long_scenarios_are_rejected(spec):
+def test_steps_may_only_name_elements_that_exist_in_the_ui(spec, skills):
+    inventory = {"login": [{"kind": "input:text", "name": "Username"}, {"kind": "input:password", "name": "Password"},
+                           {"kind": "button", "name": "Sign in"}, {"kind": "a", "name": "Home"}]}
+    findings = [f for f in lint(parse(FEATURE), spec, skills.vocabulary, inventory) if f["rule"] == "G015"]
+    messages = " ".join(finding["message"] for finding in findings)
+    assert 'no button called "Log in"' in messages  # the designer guessed a name the UI does not have
+    assert 'no field called "Order subtotal"' in messages and 'no field called "Username"' not in messages
+
+
+def test_steps_out_of_order_and_too_long_scenarios_are_rejected(spec, skills):
     backwards = FEATURE.replace('    Then the user should see "Cart: 1 item"',
                                 '    Then the user should see "Cart: 1 item"\n    When the user clicks the "Home" link')
-    assert "G006" in rules(backwards, spec)
+    assert "G006" in rules(backwards, spec, skills)
     long = FEATURE.replace('    Then the user should see "Cart: 1 item"',
                            "\n".join(['    And the user clicks the "Add Wrist rest to cart" button'] * 12)
                            + '\n    Then the user should see "Cart: 13 items"')
-    assert "G007" in rules(long, spec)
+    assert "G007" in rules(long, spec, skills)
 
 
-def test_first_person_words_inside_a_quoted_value_are_allowed(spec):
+def test_first_person_words_inside_a_quoted_value_are_allowed(spec, skills):
     quoted = FEATURE.replace('Then the user should see "Cart: 1 item"', 'Then the user should see "I love my cart"')
-    assert "G013" not in rules(quoted, spec)
+    assert "G013" not in rules(quoted, spec, skills)
 
 
-def test_empty_feature_is_rejected(spec):
-    assert rules("Feature: Nothing here\n", spec) >= {"G001", "G011"}
+def test_empty_feature_is_rejected(spec, skills):
+    assert rules("Feature: Nothing here\n", spec, skills) >= {"G001", "G011", "G016", "G017"}
 
 
 @pytest.mark.parametrize("text", [
