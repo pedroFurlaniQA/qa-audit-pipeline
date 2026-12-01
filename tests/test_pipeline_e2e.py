@@ -115,7 +115,8 @@ def test_tests_without_assertions_are_rejected_before_being_run(offline_run):
     run_dir, summary, _, _ = offline_run("weak-test")
     first = load(run_dir, "08-verification/round-1.json")
     assert first["verdict"] == "REJECTED" and first["runs"] == 0  # never executed
-    assert {finding["rule"] for finding in first["findings"]} == {"A005"}
+    # without their assertions, two API tests are left with the same body: the duplication is reported too
+    assert {finding["rule"] for finding in first["findings"]} == {"A005", "C005"}
     assert load(run_dir, "08-verification/round-2.json")["verdict"] == "VERIFIED"
     assert summary["automation_rounds"] == 2 and summary["status"] == "AWAITING_HUMAN_REVIEW"
 

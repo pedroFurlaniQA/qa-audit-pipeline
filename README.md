@@ -1284,7 +1284,7 @@ can make an agent misbehave. These are real runs:
 | A scenario is written in the first person ("I click") | Design gate, rule G013 | Round rejected; the designer rewrites it as "the user clicks" |
 | Designer leaves an acceptance criterion untested (`--inject missing-coverage`) | Design gate, rule G011 | Round 1 rejected, designer revises with the findings, round 2 approved |
 | Executor reports a failing check as passed (`--inject false-pass`) | Execution checker disagrees from the evidence | TC-005 becomes `DISPUTED`, goes to "needs human attention", is not automated |
-| Engineer writes tests with no assertions (`--inject weak-test`) | Static review, rule A005, before anything is executed | Round 1 rejected without being run, round 2 verified |
+| Engineer writes tests with no assertions (`--inject weak-test`) | Static review, rule A005 (and C005, for the tests left identical), before anything is executed | Round 1 rejected without being run, round 2 verified |
 | A table that tests write to is missing from the cleanup rules | Cleanup auditor, read-only search for the run tag | Run ends `BLOCKED` naming the table and the rows left; no pull request |
 | The system has an input the field catalog does not mention | Field scout | A proposed entry is written for the QA and listed in the pull request; the agents cannot use the field until it is catalogued |
 | A scenario types a hand-written email into a generated field | Design gate, rule G012 | Round rejected; the designer must use the `{{fake.…}}` placeholder |
@@ -1387,7 +1387,7 @@ The full catalog, with where each control is enforced and the test that proves i
 
 ## Status
 
-Verified, with 138 tests passing:
+Verified, with 176 tests passing:
 
 - the complete pipeline in offline mode: a real Chromium, a real SQLite database behind the
   system under test, real screenshots and snapshots, real pytest runs of the generated tests,
@@ -1462,7 +1462,7 @@ pytest
 ```
 
 The end-to-end file runs the whole pipeline once per test, in a real browser, and takes about
-twelve minutes. `pytest --ignore=tests/test_pipeline_e2e.py` runs everything else in seconds.
+fourteen minutes. `pytest --ignore=tests/test_pipeline_e2e.py` runs everything else in seconds.
 
 Run the pipeline without an API key:
 
