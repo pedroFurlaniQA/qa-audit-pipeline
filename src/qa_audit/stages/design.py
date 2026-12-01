@@ -12,9 +12,22 @@ def _feature_text(raw: str) -> str:
     return text
 
 
-def build_payload(spec: Spec, inventory: dict, feedback: list[dict]) -> dict:
-    """Everything the designer is given: what to test, what exists in the UI, and what the gate said last time."""
+def requirement_query(requirement: dict) -> str:
+    """What a requirement is about, in the words the knowledge base is searched with."""
+    parts = [requirement["title"], *(ac["text"] for ac in requirement["acceptance_criteria"]),
+             f'risk {requirement["risk"]}', *(f"{technique} technique" for technique in requirement.get("techniques", [])),
+             *(f"{level} test level" for level in requirement.get("levels", ["ui"]))]
+    if requirement.get("boundaries"):
+        parts.append("boundary limit threshold")
+    return " ".join(parts)
+
+
+def build_payload(spec: Spec, inventory: dict, feedback: list[dict], standards: list[dict] | None = None) -> dict:
+    """Everything the designer is given: what to test, what exists in the system, which rules of the
+    knowledge base apply, and what the gate said last time."""
     return {
+        "standards": standards or [],
+        "api_contract": list(spec.endpoints),
         "feature": spec.feature,
         "pages": sorted(spec.pages),
         "requirements": list(spec.requirements),
@@ -29,7 +42,13 @@ def build_payload(spec: Spec, inventory: dict, feedback: list[dict]) -> dict:
 def make_designer(ctx: Context):
     def test_designer(state: dict) -> dict:
         round_ = state.get("design_round", 0) + 1
-        payload = build_payload(ctx.spec, state.get("ui_inventory", {}), state.get("design_findings", []))
+        standards: dict[str, dict] = {}
+        for requirement in ctx.spec.requirements:  # retrieved per requirement, so each one gets the rules that fit it
+            for card in ctx.standards("test-designer", requirement_query(requirement)):
+                standards.setdefault(card["id"], card)
+        payload = build_payload(ctx.spec, state.get("ui_inventory", {}), state.get("design_findings", []),
+                                list(standards.values()))
+        payload["database_tables"] = state.get("db_schema") or {}
         text = ctx.ask("test-designer", payload, _feature_text)
         ctx.store.write("test-designer", f"01-design/round-{round_}/feature.feature", text + "\n")
         return {"feature_text": text, "design_round": round_}
@@ -43,7 +62,8 @@ def make_design_gate(ctx: Context):
         scenarios: list[dict] = []
         try:
             feature = parse(state["feature_text"])
-            findings = lint(feature, ctx.spec, ctx.skills.vocabulary, state.get("ui_inventory"))
+            findings = lint(feature, ctx.spec, ctx.skills.vocabulary, state.get("ui_inventory"),
+                            state.get("db_schema"))
             scenarios = [scenario.as_dict() for scenario in feature.scenarios]
         except GherkinError as exc:
             findings = [{"rule": "G000", "scenario": "-", "message": str(exc)}]

@@ -5,6 +5,12 @@
 # role: action    -> allowed in Given / When steps; the executor performs it in the browser
 # role: assertion -> allowed in Then steps; the executor and the checker judge it
 # "<name>" marks a value in double quotes; "<text>" may be empty, the others may not.
+#
+# levels: the test levels a sentence may be used at (default: ui).
+#   ui          -> through the browser, as a person uses the product
+#   api         -> over HTTP, as a client system calls the service
+#   integration -> over HTTP plus read-only checks of what the service stored (the backend's data)
+# A scenario has one level (@api, @integration, or none for ui) and may use only its sentences.
 steps:
   - id: open_page
     role: action
@@ -34,3 +40,28 @@ steps:
     role: assertion
     sentence: 'the URL should contain "<expected>"'
     automation: 'expect(page).to_have_url(re.compile(<expected, escaped>))'
+  - id: api_field
+    role: action
+    levels: [api, integration]
+    sentence: 'the client sets the request field "<field>" to "<text>"'
+    automation: 'api.set_field("<field>", <text>)'
+  - id: api_send
+    role: action
+    levels: [api, integration]
+    sentence: 'the client sends a "<method>" request to "<endpoint>"'
+    automation: 'api.send("<method>", "<endpoint>")'
+  - id: api_status
+    role: assertion
+    levels: [api, integration]
+    sentence: 'the response status should be "<expected>"'
+    automation: 'assert api.status == <expected>'
+  - id: api_body
+    role: assertion
+    levels: [api, integration]
+    sentence: 'the response field "<field>" should be "<expected>"'
+    automation: 'assert api.field("<field>") == <expected>'
+  - id: db_rows
+    role: assertion
+    levels: [integration]
+    sentence: 'the "<table>" table should have "<expected>" rows where "<column>" is "<value>"'
+    automation: 'assert db.count("<table>", "<column>", <value>) == <expected>'

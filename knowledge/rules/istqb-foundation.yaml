@@ -1,0 +1,349 @@
+# Rule cards based on the ISTQB Foundation Level syllabus: what to test, when, and how far.
+#
+# agents      who receives the card when it matches their task ([] = for people and for the docs only)
+# when        the situation in which the rule applies
+# rule        what must be done, in this project's words
+# how         how it is done in this pipeline
+# enforced_by the gate rules that fail a run when the rule is ignored (see src/qa_audit/rules.py)
+# reviewed_by the person who compared the card with the section it cites (empty = not reviewed yet)
+rules:
+  - id: KB-CTFL-EXHAUSTIVE
+    source: ISTQB-CTFL
+    section: "1.3"
+    topic: Exhaustive testing is impossible
+    agents: [test-designer]
+    keywords: [all combinations, every value, coverage, focus, risk, technique, how many scenarios]
+    when: Deciding how many scenarios a requirement needs.
+    rule: >-
+      Do not try to test every input and every combination. Choose the scenarios with a test
+      design technique and spend more of them where the risk is higher.
+    how: >-
+      One scenario per acceptance criterion is the floor. Add scenarios only where the
+      requirement declares a technique, a boundary or a high risk; do not pad a low-risk
+      requirement with variations of the same check.
+
+  - id: KB-CTFL-EARLY
+    source: ISTQB-CTFL
+    section: "2.1.5"
+    topic: Shift left, test early
+    agents: [test-designer]
+    keywords: [early, shift left, lowest level, api before ui, cheap, fast feedback, acceptance criteria first]
+    when: Deciding at which level a behaviour is first tested.
+    rule: >-
+      Find a defect as early and as cheaply as it can be found. Scenarios are derived from the
+      acceptance criteria before any code is automated, and a rule that the service enforces is
+      tested at the service first, not only through the screens.
+    how: >-
+      When a requirement lists the api or integration level, write the business rule there and
+      keep the UI scenario for what only the UI can show (what the user sees and can do).
+
+  - id: KB-CTFL-TRACEABILITY
+    source: ISTQB-CTFL
+    section: "1.4.4"
+    topic: Traceability between the test basis and testware
+    agents: [test-designer, automation-engineer]
+    keywords: [traceability, requirement, acceptance criterion, tag, coverage, test case id, mark]
+    when: Writing a scenario or the test that automates it.
+    rule: >-
+      Every test case can be followed back to the requirement and the acceptance criterion it
+      verifies, and every acceptance criterion can be followed forward to the test cases and
+      results that cover it.
+    how: >-
+      A scenario carries one @TC- tag, its @REQ- tag and the @AC- tags it covers. A test is named
+      test_tc_NNN_... and marked with the same test case and requirement.
+    enforced_by: [G002, G004, G005, G011, A004, A006]
+
+  - id: KB-CTFL-INDEPENDENCE
+    source: ISTQB-CTFL
+    section: "1.5.3"
+    topic: Independence of testing
+    agents: []
+    keywords: [independence, reviewer, author, separation of duties, bias, second opinion]
+    when: Deciding who checks a piece of work.
+    rule: >-
+      Work is checked by someone other than its author, because an author shares the blind
+      spots of the work. More independence finds different defects; it does not replace the
+      author's own care.
+    how: >-
+      Each producing agent has a different reviewing actor (design gate, execution checker,
+      automation verifier, cleanup auditor), the checker never sees the executor's verdict,
+      and the final decisions belong to people.
+
+  - id: KB-CTFL-LEVELS
+    source: ISTQB-CTFL
+    section: "2.2.1"
+    topic: Test levels
+    agents: [test-designer]
+    keywords: [test level, component integration, system, api, integration, backend, ui, service, database, where to test]
+    when: A requirement can be verified at more than one level.
+    rule: >-
+      Each test level has its own objective and its own test basis. Interfaces between
+      components are tested as interfaces (integration), the behaviour of the whole system as a
+      user meets it is tested through the system (system testing).
+    how: >-
+      The requirement lists its levels. Write at least one scenario per listed level: untagged
+      for the UI, @api for the contract of an endpoint, @integration for what the service
+      stores and triggers. A scenario uses only the step sentences of its own level.
+    enforced_by: [G018, G019, G020]
+
+  - id: KB-CTFL-TYPES
+    source: ISTQB-CTFL
+    section: "2.2.2"
+    topic: Test types
+    agents: [test-designer]
+    keywords: [functional, non-functional, black-box, white-box, performance, security, usability, test type]
+    when: Reading a requirement to decide what kind of test it asks for.
+    rule: >-
+      Functional testing checks what the system does; non-functional testing checks how well
+      it does it. Both can be done at every level. A scenario states which behaviour it checks
+      and does not mix the two.
+    how: >-
+      This pipeline writes functional, black-box scenarios from acceptance criteria. If a
+      criterion is about speed, load, accessibility or security, say so in the scenario name
+      and tag it @manual: it needs a tool or a person this pipeline does not have.
+
+  - id: KB-CTFL-REGRESSION
+    source: ISTQB-CTFL
+    section: "2.2.3"
+    topic: Confirmation testing and regression testing
+    agents: [automation-engineer]
+    keywords: [regression, confirmation, retest, fix, automated suite, repeatable, rerun]
+    when: Deciding what is automated and what is run again after a fix.
+    rule: >-
+      After a defect is fixed, the test that found it is run again (confirmation). After any
+      change, tests that used to pass are run again to show nothing else broke (regression).
+      Regression tests are run often, so they are the first candidates for automation.
+    how: >-
+      Only scenarios that passed and were confirmed are automated: they become the regression
+      suite. A scenario that failed stays out until its bug candidate is settled, then its
+      scenario file is run again as the confirmation test.
+
+  - id: KB-CTFL-EQUIVALENCE
+    source: ISTQB-CTFL
+    section: "4.2.1"
+    topic: Equivalence partitioning
+    agents: [test-designer]
+    keywords: [equivalence, partition, class, group, representative, valid, invalid, same behaviour]
+    when: Several inputs are expected to be handled the same way.
+    rule: >-
+      Divide the inputs into groups the system should treat alike, valid and invalid, and test
+      one representative of each group. One value per group is enough; a group left untested
+      is a gap.
+    how: Tag the scenarios @equivalence and name the group in the scenario name.
+    enforced_by: [G017]
+
+  - id: KB-CTFL-BOUNDARY
+    source: ISTQB-CTFL
+    section: "4.2.2"
+    topic: Boundary value analysis
+    agents: [test-designer]
+    keywords: [boundary, limit, threshold, minimum, maximum, edge, just below, just above, off by one]
+    when: A requirement states a limit, a threshold, a minimum or a maximum.
+    rule: >-
+      Defects concentrate at the edges of a range. Test the limit itself and the closest values
+      on each side of it; a typical value from the middle of the range does not replace them.
+    how: >-
+      The requirement declares each boundary with its three values. Write one scenario per
+      value, entering exactly that value, tagged @boundary.
+    enforced_by: [G016, G017]
+
+  - id: KB-CTFL-DECISION-TABLE
+    source: ISTQB-CTFL
+    section: "4.2.3"
+    topic: Decision table testing
+    agents: [test-designer]
+    keywords: [decision table, combination, conditions, rules, business rule, and, or, if both]
+    when: An outcome depends on a combination of conditions.
+    rule: >-
+      List the conditions and the outcome for each combination that matters, and write one
+      scenario per column of the table, so no combination is covered only by accident.
+    how: >-
+      Name the combination in the scenario name ("logged in and cart empty"). When the
+      acceptance criteria do not say what happens for a combination, do not guess: cover what
+      is stated and leave the rest to the QA engineer.
+
+  - id: KB-CTFL-STATE-TRANSITION
+    source: ISTQB-CTFL
+    section: "4.2.4"
+    topic: State transition testing
+    agents: [test-designer]
+    keywords: [state, transition, status, workflow, logged in, logged out, before, after, sequence]
+    when: The same action gives different results depending on what happened before.
+    rule: >-
+      Identify the states and the events that move between them. Cover each valid transition
+      and, where the risk justifies it, an invalid one (an event in a state that must refuse it).
+    how: >-
+      Put the starting state in the Given steps, the event in When, the resulting state in
+      Then. One transition per scenario.
+
+  - id: KB-CTFL-ERROR-GUESSING
+    source: ISTQB-CTFL
+    section: "4.4.1"
+    topic: Error guessing
+    agents: [test-designer]
+    keywords: [negative, invalid, error, wrong, missing, empty, rejected, mistake, error message]
+    when: A requirement accepts input from a user or a client system.
+    rule: >-
+      Anticipate the mistakes people and systems make (a missing value, a wrong format, a
+      repeated request) and test that each one is refused with a clear message and without
+      side effects.
+    how: >-
+      Write at least one scenario tagged @negative that asserts the error shown and that
+      nothing was accepted. Only a @negative scenario may send a hand-written invalid value
+      to a generated field.
+    enforced_by: [G017, G021]
+
+  - id: KB-CTFL-EXPLORATORY
+    source: ISTQB-CTFL
+    section: "4.4.2"
+    topic: Exploratory testing
+    agents: [test-designer]
+    keywords: [exploratory, manual only, human judgement, look and feel, cannot automate, session]
+    when: A check needs human judgement, or the specification is too thin to script.
+    rule: >-
+      Some testing is designed while it is executed, by a person, and is worth keeping that
+      way. It complements scripted tests; it is not a failed attempt at automating.
+    how: Tag the scenario @manual. It is executed and reported, and the gate keeps it out of automation.
+
+  - id: KB-CTFL-ACCEPTANCE-CRITERIA
+    source: ISTQB-CTFL
+    section: "4.5.2"
+    topic: Acceptance criteria
+    agents: [test-designer]
+    keywords: [acceptance criteria, given when then, expected result, testable, scenario, rule]
+    when: Turning an acceptance criterion into a scenario.
+    rule: >-
+      An acceptance criterion is the condition under which the requirement is accepted. A test
+      derived from it states the starting situation, the action and an expected result that
+      can be checked without interpretation.
+    how: >-
+      Given, When, Then in that order, and every Then step carries the exact expected value in
+      quotes, taken from the criterion.
+    enforced_by: [G006, G008]
+
+  - id: KB-CTFL-ATDD
+    source: ISTQB-CTFL
+    section: "4.5.3"
+    topic: Acceptance test-driven development
+    agents: [test-designer]
+    keywords: [atdd, test first, positive first, then negative, criteria coverage, order of scenarios]
+    when: Ordering the scenarios of a requirement.
+    rule: >-
+      Tests are written from the acceptance criteria before the behaviour is automated. Start
+      with the scenario that shows the behaviour working, then the negative ones, then the rest.
+      Do not test the same thing twice.
+    how: >-
+      Every acceptance criterion has at least one scenario, and no two scenarios have the same
+      name.
+    enforced_by: [G003, G011]
+
+  - id: KB-CTFL-ENTRY-EXIT
+    source: ISTQB-CTFL
+    section: "5.1.3"
+    topic: Entry criteria and exit criteria
+    agents: []
+    keywords: [entry criteria, exit criteria, definition of done, definition of ready, gate, when to start, when to stop]
+    when: Deciding whether an activity may start, and whether it is finished.
+    rule: >-
+      Each activity has conditions that must hold before it starts and conditions that say it is
+      done. They are written down beforehand, not judged on the day.
+    how: >-
+      Automation starts for a scenario only when it passed and the pass was confirmed (the
+      automation gate, with a reason code for every refusal). Automation is done only when the
+      static review is clean, the suite passed on consecutive runs and the mutation check
+      killed every test.
+    enforced_by: [A009, A010, A011]
+
+  - id: KB-CTFL-PRIORITISATION
+    source: ISTQB-CTFL
+    section: "5.1.5"
+    topic: Test case prioritization
+    agents: [test-designer]
+    keywords: [priority, order, risk based, high risk first, most important, sequence of test cases]
+    when: Ordering test cases in the feature file.
+    rule: >-
+      Run first what matters most: order test cases by risk, by coverage or by requirement
+      priority, and make the order a decision, not an accident.
+    how: >-
+      Number the scenarios of high-risk requirements before those of medium and low risk when
+      nothing else forces an order.
+
+  - id: KB-CTFL-PYRAMID
+    source: ISTQB-CTFL
+    section: "5.1.6"
+    topic: Test pyramid
+    agents: [test-designer, automation-engineer]
+    keywords: [pyramid, api, ui, end to end, fast, slow, granularity, how many ui tests, level of automation]
+    when: Choosing how much to test through the UI and how much below it.
+    rule: >-
+      Tests lower in the pyramid are smaller, faster and more numerous; tests through the UI
+      are slower and fewer. Check a rule at the lowest level that can show it.
+    how: >-
+      Variations of a business rule (invalid values, combinations) go to @api scenarios. The UI
+      keeps one scenario per criterion that is about what the user sees. An API test never
+      opens a browser.
+    enforced_by: [G018]
+
+  - id: KB-CTFL-RISK
+    source: ISTQB-CTFL
+    section: "5.2.3"
+    topic: Product risk analysis
+    agents: [test-designer]
+    keywords: [risk, high risk, likelihood, impact, depth of testing, thoroughness, severity]
+    when: A requirement is marked with a risk level.
+    rule: >-
+      The risk of a requirement decides how thoroughly it is tested and which techniques are
+      used. A high-risk requirement tested only on its happy path is under-tested.
+    how: >-
+      A high-risk requirement needs at least one scenario tagged with a technique (@negative,
+      @boundary or @equivalence) besides the scenario that shows it working. The risk also sets
+      the suggested severity of a bug candidate.
+    enforced_by: [G021]
+
+  - id: KB-CTFL-TEST-REPORT
+    source: ISTQB-CTFL
+    section: "5.3.2"
+    topic: Purpose, content and audience for test reports
+    agents: []
+    keywords: [test report, summary, results, coverage, deviations, residual risk, what was not tested]
+    when: Reporting the outcome of testing.
+    rule: >-
+      A test report says what was tested, what the results were, what was not tested and why,
+      and what is still open, for the reader who has to decide.
+    how: >-
+      The test report and the pull request are computed from checked results, never written by
+      a model, and list separately what passed, what failed, what is disputed or blocked and
+      what was held back from automation.
+
+  - id: KB-CTFL-DEFECT-REPORT
+    source: ISTQB-CTFL
+    section: "5.5"
+    topic: Defect management
+    agents: [bug-analyst]
+    keywords: [defect report, bug report, expected, actual, steps to reproduce, severity, evidence, classification, anomaly]
+    when: Describing a failure for the person who decides whether it is a defect.
+    rule: >-
+      An observed anomaly is not yet a defect: it may be a problem in the product, in the test,
+      in the requirement or in the environment. A report gives a short title, what was expected
+      and what happened, the steps and the evidence to reproduce it, and a severity, so that
+      someone else can decide and act without asking the author.
+    how: >-
+      State the expected and the actual result exactly as the evidence shows them. Classify
+      as a product defect only when the scenario matches the acceptance criterion and the
+      failure reproduced; otherwise name the other cause and say what would confirm it.
+
+  - id: KB-CTFL-AUTOMATION-RISKS
+    source: ISTQB-CTFL
+    section: "6.2"
+    topic: Benefits and risks of test automation
+    agents: [automation-engineer]
+    keywords: [automation risk, maintenance, false confidence, brittle, unrealistic expectations, flaky]
+    when: Writing automated tests that other people will maintain.
+    rule: >-
+      Automation saves repeated effort and gives consistent results, at the price of
+      maintenance and of false confidence when a test passes without checking anything.
+    how: >-
+      Every test asserts the expected result of its scenario and nothing weaker, waits through
+      the framework and never with a fixed pause, and is never skipped or marked as expected to
+      fail.
+    enforced_by: [A003, A005, A010, A011]

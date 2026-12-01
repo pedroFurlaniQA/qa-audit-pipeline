@@ -11,7 +11,8 @@ def rules(text: str, spec, skills, inventory=None) -> set[str]:
 
 def test_bundled_feature_parses_and_passes_the_gate(spec, skills):
     feature = parse(FEATURE)
-    assert [scenario.tc for scenario in feature.scenarios] == ["TC-001", "TC-002", "TC-003", "TC-004", "TC-005", "TC-006", "TC-007"]
+    assert [scenario.tc for scenario in feature.scenarios] == [f"TC-{n:03d}" for n in range(1, 11)]
+    assert [scenario.level for scenario in feature.scenarios][6:] == ["ui", "api", "api", "integration"]
     first = feature.scenarios[0].as_dict()
     assert (first["requirements"], first["criteria"]) == (["REQ-001"], ["AC-001-1"])
     assert [step["kind"] for step in first["steps"]] == ["given", "when", "when", "when", "then", "then"]
@@ -42,6 +43,14 @@ def test_bundled_feature_parses_and_passes_the_gate(spec, skills):
     ("G016", '"100.01"', '"250.00"'),  # the value just above the limit is not tested
     ("G016", "@TC-005 @REQ-003 @AC-003-2 @boundary", "@TC-005 @REQ-003 @AC-003-2"),  # typed, but not as a boundary test
     ("G017", " @negative", ""),  # the requirement demands a negative scenario
+    ("G018", "@AC-005-1 @api", "@AC-005-1 @api @integration"),  # two test levels on one scenario
+    ("G018", "@AC-005-1 @api", "@AC-005-1"),  # API steps in a scenario that is at the UI level
+    ("G018", "@AC-005-2 @api @negative", "@AC-005-2 @api @negative\n  Scenario: Mixed\n    Given the user is on the \"login\" page"),
+    ("G019", " @integration", ""),  # the requirement must be tested at the integration level, and no scenario is
+    ("G020", 'request to "/api/customers"', 'request to "/api/clients"'),  # an endpoint that is not in the contract
+    ("G020", 'the request field "phone" to ""', 'the request field "mobile" to ""'),  # a request field nobody declared
+    ("G012", 'the request field "email" to "{{fake.customer_email}}"', 'the request field "email" to "ana@gmail.com"'),
+    ("G021", "@AC-005-2 @api @negative", "@AC-005-2 @api"),  # a high-risk requirement left with its happy path only
     ("G012", 'the user types "{{fake.customer_email}}"', 'the user types "maria.silva@gmail.com"'),  # hand-written personal data
     ("G012", 'the user types "{{fake.customer_name}}" into', 'the user types "{{fake.customer_email}}" into'),  # the wrong field's value
 ])
@@ -87,3 +96,18 @@ def test_empty_feature_is_rejected(spec, skills):
 def test_unsupported_gherkin_is_an_error_not_silently_ignored(text):
     with pytest.raises(GherkinError):
         parse(text)
+
+
+def test_database_steps_may_only_name_tables_and_columns_that_exist(spec, skills):
+    def findings(tables):
+        return [f for f in lint(parse(FEATURE), spec, skills.vocabulary, tables=tables) if f["rule"] == "G020"]
+
+    assert findings({"customers": ["id", "email"], "email_outbox": ["id", "recipient"]}) == []
+    assert 'no table "email_outbox"' in findings({"customers": ["id", "email"]})[0]["message"]
+    assert 'no column "recipient"' in findings({"customers": ["id", "email"], "email_outbox": ["id", "to"]})[0]["message"]
+
+
+def test_only_a_negative_scenario_may_send_an_invalid_value_to_a_generated_field(spec, skills):
+    assert "G012" not in rules(FEATURE, spec, skills)  # TC-009 sends an empty phone and is tagged @negative
+    untagged = FEATURE.replace("@AC-005-2 @api @negative", "@AC-005-2 @api")
+    assert "G012" in rules(untagged, spec, skills)

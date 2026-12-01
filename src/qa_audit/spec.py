@@ -12,6 +12,8 @@ PLACEHOLDER = re.compile(r"\{\{([\w.]+)\}\}")
 FAKE = "fake."  # {{fake.<field>}} is generated; any other {{name}} comes from the test data file
 RISKS = ("high", "medium", "low")
 TECHNIQUES = ("boundary", "negative", "equivalence")  # test design techniques a requirement can demand
+LEVELS = ("ui", "api", "integration")  # test levels a requirement can be verified at
+METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 
 
 class SpecError(ValueError):
@@ -32,6 +34,14 @@ class Spec:
     catalog: Catalog  # generated fields
     database: Path | None
     cleanup: tuple[dict, ...]  # {table, marker_column}
+    endpoints: tuple[dict, ...] = ()  # the API contract: {method, path, fields: {request field: catalog field or None}}
+
+    def endpoint(self, method: str, path: str) -> dict | None:
+        return next((e for e in self.endpoints if e["method"] == method and e["path"] == path), None)
+
+    def request_fields(self) -> dict[str, str | None]:
+        """Every request field of the API contract -> the catalog field that generates its value, if any."""
+        return {name: field for endpoint in self.endpoints for name, field in endpoint["fields"].items()}
 
     @property
     def criteria(self) -> dict[str, dict]:
@@ -114,6 +124,9 @@ def load_spec(path: Path, database: Path | None = None) -> Spec:
                 raise SpecError(f"{path.name}: every boundary of {req['id']} needs field, value, below and above")
         if req.get("boundaries") and "boundary" not in req.get("techniques", []):
             raise SpecError(f"{path.name}: {req['id']} declares boundaries, so its techniques must include boundary")
+        levels = req.get("levels", ["ui"])
+        if not isinstance(levels, list) or not levels or not set(levels) <= set(LEVELS):
+            raise SpecError(f"{path.name}: {req['id']} has levels {levels}; use a list of {LEVELS}")
 
     testdata_path, testdata, secrets = path, {}, ()
     if raw.get("test_data"):
@@ -140,5 +153,22 @@ def load_spec(path: Path, database: Path | None = None) -> Spec:
         raise SpecError(f"{path.name}: database.cleanup is set but database.path is not")
     if server and database is None:
         raise SpecError(f"{path.name}: a server needs system_under_test.database.path")
+    endpoints = []
+    for endpoint in (sut.get("api") or {}).get("endpoints") or []:
+        method, route, fields = endpoint.get("method"), str(endpoint.get("path", "")), endpoint.get("fields") or {}
+        if method not in METHODS or not route.startswith("/"):
+            raise SpecError(f"{path.name}: an API endpoint needs a method of {METHODS} and a path starting with /")
+        unknown = [field for field in fields.values() if field is not None and field not in catalog.fields]
+        if unknown:
+            raise SpecError(f"{path.name}: {method} {route} maps request fields to {unknown}, "
+                            f"which are not in {catalog.path.name}")
+        endpoints.append({"method": method, "path": route, "fields": dict(fields)})
+    wanted = {level for req in requirements for level in req.get("levels", ["ui"])}
+    if wanted & {"api", "integration"} and not endpoints:
+        raise SpecError(f"{path.name}: a requirement is tested at the api or integration level, "
+                        "so system_under_test.api.endpoints must declare the API contract")
+    if "integration" in wanted and database is None:
+        raise SpecError(f"{path.name}: a requirement is tested at the integration level, "
+                        "so system_under_test.database.path is needed")
     return Spec(path, feature, site, server, pages, requirements, testdata_path, testdata, secrets,
-                catalog, database, cleanup)
+                catalog, database, cleanup, tuple(endpoints))

@@ -11,7 +11,7 @@ from contextlib import closing
 import pytest
 import yaml
 from conftest import FEATURE as FEATURE_TEXT
-from conftest import ROUTING
+from conftest import ROOT, ROUTING
 
 from qa_audit.audit import verify_run
 from qa_audit.gherkin import parse
@@ -44,9 +44,10 @@ def normal(offline_run):
 def test_normal_run_finds_the_seeded_defect_and_automates_only_confirmed_passes(normal):
     run_dir, summary, events, _ = normal
     assert summary["status"] == "AWAITING_HUMAN_REVIEW"
-    assert summary["results"] == {"PASS": 6, "FAIL": 1, "DISPUTED": 0, "BLOCKED": 0, "INVALID EVIDENCE": 0}
+    assert summary["results"] == {"PASS": 9, "FAIL": 1, "DISPUTED": 0, "BLOCKED": 0, "INVALID EVIDENCE": 0}
     assert summary["bug_candidates"] == ["BUG-001"]
-    assert summary["automated"] == ["TC-001", "TC-002", "TC-003", "TC-004", "TC-006", "TC-007"]
+    assert summary["automated"] == ["TC-001", "TC-002", "TC-003", "TC-004", "TC-006", "TC-007", "TC-008", "TC-009",
+                                    "TC-010"]
     assert (summary["design_rounds"], summary["automation_rounds"]) == (1, 1)
 
     report = (run_dir / "04-report/test-report.md").read_text(encoding="utf-8")
@@ -56,7 +57,7 @@ def test_normal_run_finds_the_seeded_defect_and_automates_only_confirmed_passes(
     assert gate["TC-005"] == "SUSPECTED_BUG"
 
     verification = load(run_dir, "08-verification/round-1.json")
-    assert verification["verdict"] == "VERIFIED" and len(verification["tests"]) == 6
+    assert verification["verdict"] == "VERIFIED" and len(verification["tests"]) == 9
     assert all(outcomes == [True, True, True] for outcomes in verification["tests"].values())
     assert "test_tc_005" not in (run_dir / "07-automation/round-1/test_scenarios.py").read_text(encoding="utf-8")
     assert events_of(events, "guardrail.write_denied") == []
@@ -67,6 +68,9 @@ def test_every_executed_step_has_evidence_and_the_run_is_intact(normal):
     for tc in ("TC-001", "TC-002", "TC-003", "TC-004", "TC-005", "TC-006", "TC-007"):
         for step in load(run_dir, f"02-manual/{tc}/execution.json")["steps"]:
             assert (run_dir / step["snapshot"]).exists() and (run_dir / step["screenshot"]).stat().st_size > 1000
+    for tc in ("TC-008", "TC-009", "TC-010"):  # below the UI the evidence is the exchange, not a picture
+        for step in load(run_dir, f"02-manual/{tc}/execution.json")["steps"]:
+            assert (run_dir / step["snapshot"]).stat().st_size > 20 and "screenshot" not in step
     assert verify_run(run_dir) == []
 
 
@@ -163,10 +167,10 @@ def test_human_review_is_recorded_once_and_only_on_an_intact_run(offline_run):
 def test_test_data_comes_from_the_catalog_and_is_gone_after_the_run(normal):
     run_dir, summary, _, database = normal
     cleanup, audit = load(run_dir, "09-cleanup/cleanup.json"), load(run_dir, "09-cleanup/audit.json")
-    # one customer from the manual execution, one per verification run and one from the mutation run,
-    # each with a welcome email queued
-    assert cleanup["rows_created_by_the_run"] == {"customers": 5, "email_outbox": 5}
-    assert sum(rule["deleted"] for rule in cleanup["deleted"]) == 10
+    # three scenarios create a customer (through the UI, the API and the integration scenario): once in the
+    # execution, once per verification run and once in the mutation run, each with a welcome email queued
+    assert cleanup["rows_created_by_the_run"] == {"customers": 15, "email_outbox": 15}
+    assert sum(rule["deleted"] for rule in cleanup["deleted"]) == 30
     assert audit["verdict"] == "CLEAN" and summary["cleanup"] == "CLEAN"
     with closing(sqlite3.connect(database)) as db:
         emails = [row[0] for row in db.execute("SELECT email FROM customers")]
@@ -189,12 +193,14 @@ def test_a_table_missing_from_the_cleanup_rules_blocks_the_run(offline_run, vari
     run_dir, summary, _, _ = offline_run(spec=spec, routing=routing)
     assert summary["status"] == "BLOCKED" and summary["cleanup"] == "DIRTY"
     assert "email_outbox" in summary["blocked_reason"]
-    assert load(run_dir, "09-cleanup/audit.json")["leftovers"] == {"email_outbox": 5}
+    assert load(run_dir, "09-cleanup/audit.json")["leftovers"] == {"email_outbox": 15}
     assert not (run_dir / "11-pr").exists()  # no pull request while test data is left behind
 
 
 def test_an_input_missing_from_the_catalog_is_proposed_to_the_qa_not_invented(offline_run, variant):
-    spec, routing = variant(fields_edit=lambda catalog: catalog["fields"].pop("customer_phone"))
+    spec, routing = variant(  # the API contract can no longer point at the field either
+        fields_edit=lambda catalog: catalog["fields"].pop("customer_phone"),
+        spec_edit=lambda spec: spec["system_under_test"]["api"]["endpoints"][0]["fields"].update(phone=None))
     run_dir, summary, _, _ = offline_run(spec=spec, routing=routing)
     gaps = load(run_dir, "00-intake/field-coverage.json")["gaps"]
     assert [(gap["page"], gap["label"]) for gap in gaps] == [("register", "Phone")] and summary["field_gaps"] == 1
@@ -333,7 +339,7 @@ def test_the_run_records_the_skills_and_the_ui_inventory_it_used(normal):
     started = events_of(events, "run.started")[0]
     assert set(started["agent_skills"]) == {"test-designer", "manual-executor", "execution-checker", "bug-analyst",
                                             "automation-engineer"}
-    assert "step-vocabulary" in started["agent_skills"]["test-designer"] and len(started["skills"]) == 9
+    assert "step-vocabulary" in started["agent_skills"]["test-designer"] and len(started["skills"]) == 14
     assert all(len(skill["sha256"]) == 64 for skill in started["skills"].values())
     inventory = load(run_dir, "00-intake/ui-inventory.json")
     assert {"kind": "button", "name": "Create account"} in inventory["register"]
@@ -359,12 +365,17 @@ def test_the_checker_gets_the_screenshot_and_the_executor_does_not(offline_run):
 
     _, summary, events, _ = offline_run(chat=spy)
     assert summary["status"] == "AWAITING_HUMAN_REVIEW"
-    for content in seen["execution-checker"]:  # text plus the screenshot of the step, for every judgement
+    with_picture = [content for content in seen["execution-checker"] if not isinstance(content, str)]
+    for content in with_picture:  # text plus the screenshot of the step, for every judgement of a UI step
         assert [part["type"] for part in content] == ["text", "image_url"]
         assert content[1]["image_url"]["url"].startswith("data:image/png;base64,iVBOR")
+    without = [content for content in seen["execution-checker"] if isinstance(content, str)]
+    assert len(with_picture) == 10 and len(without) == 7  # below the UI there is no screen: the exchange is the evidence
+    assert all("RESPONSE" in content or "QUERY" in content for content in without)
     assert all(isinstance(content, str) for content in seen["manual-executor"])
     calls = events_of(events, "llm.call")
-    assert all(call["images"] == (1 if call["agent"] == "execution-checker" else 0) for call in calls)
+    assert sum(call["images"] for call in calls if call["agent"] == "execution-checker") == 10
+    assert all(call["images"] == 0 for call in calls if call["agent"] != "execution-checker")
 
 
 def test_tests_that_pass_without_the_expected_result_are_rejected_by_mutation(offline_run):
@@ -372,16 +383,124 @@ def test_tests_that_pass_without_the_expected_result_are_rejected_by_mutation(of
     first = load(run_dir, "08-verification/round-1.json")
     assert first["verdict"] == "REJECTED" and first["runs"] == 3  # stable, and passing: only mutation exposes them
     assert {finding["rule"] for finding in first["findings"]} == {"A011"}
-    assert len(first["mutation"]["survived"]) == 6 and first["mutation"]["killed"] == 0
+    assert len(first["mutation"]["survived"]) == 9 and first["mutation"]["killed"] == 0
     second = load(run_dir, "08-verification/round-2.json")
-    assert second["verdict"] == "VERIFIED" and second["mutation"]["killed"] == second["mutation"]["mutated"] == 6
+    assert second["verdict"] == "VERIFIED" and second["mutation"]["killed"] == second["mutation"]["mutated"] == 9
     assert summary["automation_rounds"] == 2 and summary["cleanup"] == "CLEAN"
 
 
 def test_real_tests_fail_when_the_expected_result_is_removed(normal):
     run_dir, _, _, _ = normal
     mutation = load(run_dir, "08-verification/round-1.json")["mutation"]
-    assert (mutation["mutated"], mutation["killed"], mutation["survived"]) == (6, 6, [])
+    assert (mutation["mutated"], mutation["killed"], mutation["survived"]) == (9, 9, [])
+    # below the UI the response and the stored rows are withheld instead of a text on a page
+    assert mutation["targets"]["test_tc_010_a_customer_registered_through_the_api_is_stored_and_welcomed"] == [
+        "the response status", "the rows of customers", "the rows of email_outbox"]
     targets = mutation["targets"]["test_tc_006_a_visitor_creates_a_customer_account"]
     assert targets == ["Account created for"]  # the fixed part around a generated value
     assert (run_dir / "08-verification/round-1-mutation.xml").exists()
+
+
+# --- test levels below the UI ---
+
+def test_api_and_integration_scenarios_are_executed_by_code_and_still_checked_blind(normal):
+    run_dir, _, events, _ = normal
+    executions = {tc: load(run_dir, f"02-manual/{tc}/execution.json") for tc in ("TC-006", "TC-008", "TC-009", "TC-010")}
+    assert {tc: (e["level"], e["executed_by"]) for tc, e in executions.items()} == {
+        "TC-006": ("ui", "manual-executor"), "TC-008": ("api", "api-executor"), "TC-009": ("api", "api-executor"),
+        "TC-010": ("integration", "integration-executor")}
+    # the negative request was really sent with an empty phone and really refused
+    exchange = (run_dir / "02-manual/TC-009/step-04.txt").read_text(encoding="utf-8")
+    assert exchange.startswith("REQUEST POST /api/customers") and '"phone": ""' in exchange and "RESPONSE 400" in exchange
+    # what the service stored is read through a query, with the generated value, not a value from the database
+    query = (run_dir / "02-manual/TC-010/step-06.txt").read_text(encoding="utf-8")
+    assert query.startswith("QUERY customers WHERE email = ") and "ROWS 1" in query
+    # no model executed these scenarios; the model's part is the independent judgement of every expected result
+    check = load(run_dir, "03-check/TC-010.json")
+    assert check["verdict"] == "CONFIRMED_PASS" and len(check["judgements"]) == 3
+    assert all(judgement["agree"] for judgement in check["judgements"])
+    inventory = load(run_dir, "00-intake/service-inventory.json")
+    assert inventory["tables"]["email_outbox"] == ["id", "recipient", "subject"]
+    assert inventory["endpoints"][0]["path"] == "/api/customers"
+    tests = (run_dir / "07-automation/round-1/test_scenarios.py").read_text(encoding="utf-8")
+    assert "def test_tc_010_a_customer_registered_through_the_api_is_stored_and_welcomed(api, db, fake):" in tests
+    assert 'assert db.count("email_outbox", "recipient", fake["customer_email"]) == 1' in tests
+    assert "| TC-008 | api |" in (run_dir / "04-report/test-report.md").read_text(encoding="utf-8")
+
+
+def test_a_failure_below_the_ui_is_packaged_with_the_exchange_instead_of_a_video(offline_run, variant, tmp_path):
+    source = (ROOT / "sut" / "server.py").read_text(encoding="utf-8")
+    broken = source.replace('if not name or "@" not in email or not phone:', 'if not name or "@" not in email:')
+    assert broken != source  # the service now accepts a customer without a phone
+    (tmp_path / "broken_server.py").write_text(broken, encoding="utf-8")
+    spec, routing = variant(spec_edit=lambda spec: spec["system_under_test"].update(server=str(tmp_path / "broken_server.py")))
+    run_dir, summary, _, _ = offline_run(spec=spec, routing=routing)
+    assert summary["bug_candidates"] == ["BUG-001", "BUG-002"] and summary["cleanup"] == "CLEAN"
+    assert "TC-009" not in summary["automated"]
+
+    folder = run_dir / "05-bugs/BUG-002"
+    candidate, reproduction = load(run_dir, "05-bugs/BUG-002/candidate.json"), load(run_dir, "05-bugs/BUG-002/reproduction.json")
+    assert (candidate["tc"], candidate["level"], candidate["requirement"]) == ("TC-009", "api", "REQ-005")
+    assert reproduction["outcome"] == "REPRODUCED" and reproduction["video"] == ""
+    assert not (folder / "reproduction.webm").exists() and not (folder / "evidence.png").exists()
+    evidence = (folder / "evidence.txt").read_text(encoding="utf-8")
+    assert '"phone": ""' in evidence and "RESPONSE 201" in evidence  # repeated from scratch, with new data
+    report = (folder / "report.md").read_text(encoding="utf-8")
+    assert "there is no video" in report and "the response status is 201" in report and "| Test level | api |" in report
+
+    ticket = (run_dir / record_triage(run_dir, "BUG-002", "Bia Ramos", "CONFIRMED")["ticket"]).read_text(encoding="utf-8")
+    assert "05-bugs/BUG-002/evidence.txt" in ticket and "reproduction.webm" not in ticket
+    assert pending_triage(run_dir) == ["BUG-001"] and verify_run(run_dir) == []
+
+
+def test_a_scenario_that_mixes_levels_or_calls_an_undeclared_endpoint_never_reaches_execution(offline_run):
+    guessed = FEATURE_TEXT.replace('request to "/api/customers"', 'request to "/api/clients"', 1)
+    run_dir, summary, _, _ = offline_run(chat=OfflineLLM(guessed))
+    findings = load(run_dir, "01-design/round-1/review.json")["findings"]
+    assert {finding["rule"] for finding in findings} == {"G020"} and "POST /api/customers" in findings[0]["message"]
+    assert summary["status"] == "BLOCKED" and not (run_dir / "02-manual").exists()
+
+
+# --- clean code in the generated tests ---
+
+def test_generated_tests_that_break_the_clean_code_rules_are_sent_back_before_running(offline_run):
+    run_dir, summary, _, _ = offline_run("unclean-test")
+    first = load(run_dir, "08-verification/round-1.json")
+    assert first["verdict"] == "REJECTED" and first["runs"] == 0  # found by reading the code: nothing was executed
+    assert {finding["rule"] for finding in first["findings"]} == {"C002", "C003", "C004", "C006"}
+    assert load(run_dir, "08-verification/round-2.json")["verdict"] == "VERIFIED"
+    assert summary["status"] == "AWAITING_HUMAN_REVIEW" and summary["automation_rounds"] == 2
+
+
+# --- the knowledge base ---
+
+def test_the_agents_are_given_the_standards_that_fit_their_task_and_the_run_records_which(offline_run):
+    seen: dict[str, list] = {}
+    scripted = OfflineLLM(FEATURE_TEXT)
+
+    def spy(messages, **kwargs):
+        content = messages[1]["content"]
+        text = content if isinstance(content, str) else content[0]["text"]
+        seen.setdefault(kwargs["agent"], []).append(json.loads(text))
+        return scripted(messages, **kwargs)
+
+    run_dir, summary, events, _ = offline_run(chat=spy)
+    assert summary["status"] == "AWAITING_HUMAN_REVIEW"
+    designer = {card["id"]: card for card in seen["test-designer"][0]["standards"]}
+    assert {"KB-CTFL-BOUNDARY", "KB-CTFL-LEVELS", "KB-CTFL-ERROR-GUESSING"} <= set(designer)
+    assert designer["KB-CTFL-BOUNDARY"]["source"] == "ISTQB-CTFL" and designer["KB-CTFL-BOUNDARY"]["section"] == "4.2.2"
+    engineer = {card["id"] for card in seen["automation-engineer"][0]["standards"]}
+    assert "KB-TAE-API" in engineer and not engineer & set(designer)  # each agent gets the cards written for it
+    assert "KB-CTFL-DEFECT-REPORT" in {card["id"] for card in seen["bug-analyst"][0]["standards"]}
+    # the agents that work step by step are not given cards: that would be paid for on every call
+    assert all("standards" not in payload for payload in seen["manual-executor"] + seen["execution-checker"])
+
+    retrieved = events_of(events, "knowledge.retrieved")
+    assert {entry["agent"] for entry in retrieved} == {"test-designer", "bug-analyst", "automation-engineer"}
+    started = events_of(events, "run.started")[0]
+    used = load(run_dir, "00-intake/knowledge.json")
+    assert started["knowledge_sha256"] == used["knowledge_sha256"] and started["knowledge_cards"] == len(used["cards"])
+    pull_request = (run_dir / "11-pr/PR.md").read_text(encoding="utf-8")
+    assert "## Standards applied" in pull_request
+    assert "| KB-CTFL-BOUNDARY | ISTQB-CTFL | 4.2.2 | test-designer | G016, G017 |" in pull_request
+    assert "have not been signed off by a person" in pull_request

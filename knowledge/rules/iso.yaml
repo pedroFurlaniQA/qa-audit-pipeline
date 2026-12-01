@@ -1,0 +1,129 @@
+# Rule cards based on ISO/IEC/IEEE 29119 (software testing) and ISO/IEC 25010 (product quality).
+# These standards are sold, not free: the cards cite the clause, they do not quote it.
+rules:
+  - id: KB-29119-PROCESS
+    source: ISO-29119-2
+    section: "8"
+    topic: Dynamic test processes
+    agents: []
+    keywords: [test process, design and implementation, environment and data management, execution, incident reporting, stages]
+    when: Explaining why the pipeline has the stages it has.
+    rule: >-
+      Dynamic testing is four connected processes: test design and implementation, test
+      environment and data management, test execution, and test incident reporting. Each has
+      its own inputs and outputs, and none is skipped.
+    how: >-
+      Design (designer and design gate), environment and data (field scout, field catalog,
+      janitor and cleanup auditor), execution (the three executors and the checker) and
+      incident reporting (reproducer, analyst, triage) are separate stages with separate
+      actors and artifacts.
+
+  - id: KB-29119-TEST-CASE
+    source: ISO-29119-3
+    section: "8.3"
+    topic: Test case specification
+    agents: [test-designer]
+    keywords: [test case, identifier, objective, precondition, input, expected result, traceability, priority, unique]
+    when: Writing a test case.
+    rule: >-
+      A test case is a record someone else can execute: a unique identifier, what it is meant
+      to show, what it traces to, the preconditions, the inputs and the expected results.
+    how: >-
+      The @TC- tag is the identifier, the scenario name is the objective, @REQ- and @AC- are the
+      traceability, Given is the precondition, When carries the inputs and Then the expected
+      results, each with a quoted value.
+    enforced_by: [G002, G003, G004, G006, G008]
+
+  - id: KB-29119-TEST-DATA
+    source: ISO-29119-3
+    section: "8.5"
+    topic: Test data requirements
+    agents: [test-designer]
+    keywords: [test data, generated, placeholder, production data, personal data, fake, catalog, cleanup]
+    when: A step needs a value to enter or to send.
+    rule: >-
+      The data a test needs is specified, not improvised: where it comes from, what it must
+      look like and what happens to it afterwards.
+    how: >-
+      Generated fields are entered as {{fake.<name>}} placeholders from the QA's field catalog
+      and fixed accounts as {{name}} placeholders from the test data file. Never invent a
+      person's data in a step, and never copy a value seen on a page or in a database.
+    enforced_by: [G009, G010, G012]
+
+  - id: KB-29119-INCIDENT
+    source: ISO-29119-3
+    section: "8.11"
+    topic: Test incident report
+    agents: [bug-analyst]
+    keywords: [incident report, anomaly, expected, actual, reproduce, severity, evidence, environment]
+    when: A test produced a result that differs from the expected one.
+    rule: >-
+      An incident is recorded with enough detail to be understood and reproduced by someone who
+      was not there: what was being tested, what was expected, what happened, how to repeat it
+      and how serious it is. Whether it is a defect is decided afterwards.
+    how: >-
+      The triage package holds the scenario, the expected and actual results, the reproduction
+      and its evidence. The analyst adds an assessment, clearly marked as a hypothesis; a person
+      confirms or rejects.
+
+  - id: KB-29119-TECHNIQUES
+    source: ISO-29119-4
+    section: "5.2"
+    topic: Specification-based test design techniques
+    agents: [test-designer]
+    keywords: [specification based, black box, technique, equivalence partitioning, boundary value analysis, decision table, state transition]
+    when: Choosing how to derive test cases from a requirement.
+    rule: >-
+      Test cases are derived with a named technique from the specification (equivalence
+      partitioning, boundary value analysis, decision table testing, state transition testing
+      among them), so that the reason each test case exists can be stated.
+    how: >-
+      Apply the techniques the requirement lists and tag each scenario with the technique it
+      applies. Do not tag a scenario with a technique it does not apply.
+    enforced_by: [G016, G017]
+
+  - id: KB-25010-FUNCTIONAL
+    source: ISO-25010
+    section: Functional suitability
+    topic: Functional suitability
+    agents: [test-designer]
+    keywords: [functional suitability, correct result, complete, does what it should, expected value]
+    when: Deciding what a functional scenario has to show.
+    rule: >-
+      A function is suitable when it covers the tasks it was specified for and gives correct
+      results. A scenario therefore checks the result, not only that the action went through.
+    how: >-
+      Assert the value the criterion states (the message, the amount, the stored row), not just
+      that a page opened or a request was answered.
+    enforced_by: [G008, A005, A011]
+
+  - id: KB-25010-SECURITY
+    source: ISO-25010
+    section: Security
+    topic: Security of test assets
+    agents: [test-designer, automation-engineer]
+    keywords: [secret, password, credential, confidential, token, leak, placeholder]
+    when: A scenario or a test needs a credential.
+    rule: >-
+      Information is available only to those authorised to have it. Test assets are part of
+      the system's attack surface: a credential written in a scenario or in test code is a
+      credential published.
+    how: >-
+      Use the {{name}} placeholder in scenarios and the data fixture in code. The harness fills
+      the value in; no agent ever sees it, and it is redacted from every artifact.
+    enforced_by: [G009, A008]
+
+  - id: KB-25010-MAINTAINABILITY
+    source: ISO-25010
+    section: Maintainability
+    topic: Maintainability of test code
+    agents: [automation-engineer]
+    keywords: [maintainability, readable, change, modify, analyse, clean code, test code quality]
+    when: Writing test code that outlives the run that produced it.
+    rule: >-
+      A product is maintainable when it can be understood and changed effectively by the
+      people who inherit it. Automated tests are a product with the same obligation.
+    how: >-
+      A test reads like its scenario: one step, one comment, one statement; no logic, no
+      leftovers, no duplication, nothing imported or requested that is not used.
+    enforced_by: [C001, C002, C003, C004, C005, C006]

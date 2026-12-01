@@ -24,11 +24,11 @@ def make_pr_builder(ctx: Context):
 
         if verification:
             folder = verification["folder"]
-            change = (f"Adds {len(verification['tests'])} automated end-to-end tests for `{ctx.spec.feature}`, "
+            change = (f"Adds {len(verification['tests'])} automated tests for `{ctx.spec.feature}`, "
                       f"generated from scenarios that passed manual execution and an independent check.")
             files = table(["File", "Written by", "Purpose"], [
                 [f'`{folder}/{verification["file"]}`', "automation-engineer", "The tests under review"],
-                [f"`{folder}/conftest.py`", "pipeline (fixed harness)", "Fixtures: page, base_url, data"],
+                [f"`{folder}/conftest.py`", "pipeline (fixed harness)", "Fixtures: page, api, db, base_url, data, fake"],
                 [f"`{folder}/pytest.ini`", "pipeline (fixed harness)", "Strict markers"],
             ])
             runs = table(["Test", *[f"Run {n}" for n in range(1, verification["runs"] + 1)]],
@@ -81,15 +81,36 @@ def make_pr_builder(ctx: Context):
             gap_parts.append("Catalog entries whose input was not found on its page: " + ", ".join(f"`{name}`" for name in stale) + ".")
         gaps_text = "\n\n".join(gap_parts) or ("None. Every input of the system is in the field catalog or explicitly "
                                                "listed as not generated.")
+        given: dict[str, set[str]] = {}
+        for entry in ctx.retrieved:
+            for card_id in entry["cards"]:
+                given.setdefault(card_id, set()).add(entry["agent"])
+        if given:
+            cards = ctx.knowledge.cards
+            unreviewed = sorted(card_id for card_id in given if not cards[card_id].passage and not cards[card_id].reviewed_by)
+            standards_text = (
+                "The rules of the knowledge base that were retrieved for the agents in this run, where each one comes "
+                "from, and the gate rule that fails a run when it is ignored. A card without a gate rule is guidance "
+                "only.\n\n"
+                + table(["Card", "Source", "Section", "Given to", "Enforced by"],
+                        [[card_id, cards[card_id].source, cards[card_id].section, ", ".join(sorted(given[card_id])),
+                          ", ".join(cards[card_id].enforced_by) or "guidance only"] for card_id in sorted(given)])
+                + (f"\n\n{len(unreviewed)} of these cards have not been signed off by a person (`reviewed_by` is empty): "
+                   "compare them with the section they cite. The knowledge base as used is in `00-intake/knowledge.json`."
+                   if unreviewed else "\n\nEvery card was signed off by a person. The knowledge base as used is in "
+                                      "`00-intake/knowledge.json`."))
+        else:
+            standards_text = "No rule card was retrieved in this run."
+        levels = sorted({result["level"] for result in results})
         sections = [
-            f"# test(e2e): automated regression tests for {ctx.spec.feature}",
+            f"# test: automated regression tests for {ctx.spec.feature}",
             "## Summary",
             change + f" Run `{ctx.audit.run_id}`.",
             "## Files in this change",
             files,
             "## Manual test results",
-            table(["Test case", "Scenario", "Result", "Automation"],
-                  [[r["tc"], r["name"], f'**{r["result"]}**', automation[r["tc"]]] for r in results])
+            table(["Test case", "Level", "Scenario", "Result", "Automation"],
+                  [[r["tc"], r["level"], r["name"], f'**{r["result"]}**', automation[r["tc"]]] for r in results])
             + "\n\nFull report: `04-report/test-report.md`.",
             "## Automation verification",
             verified,
@@ -103,6 +124,8 @@ def make_pr_builder(ctx: Context):
              + table(["Candidate", "Scenario", "Reproduction", "Analyst's classification", "Suggested severity", "Package"],
                      [[bug["id"], bug["tc"], bug["reproduction"], bug["classification"], bug["severity"],
                        f'`{bug["package"]}`'] for bug in bugs])) if bugs else "None.",
+            "## Standards applied",
+            standards_text,
             "## Test data cleanup",
             cleanup_text,
             "## Model usage and cost",
@@ -115,12 +138,15 @@ def make_pr_builder(ctx: Context):
             "## Controls passed to get here",
             "\n".join([
                 f'- Design gate approved the Gherkin in round {state["design_round"]}: lint clean, every acceptance criterion covered.',
-                "- Every executed step has a screenshot and a page snapshot, hashed into the audit trail.",
+                f'- Test levels covered: {", ".join(levels)}. Every level a requirement declares has a scenario.',
+                "- Every executed step has its evidence (page snapshot and screenshot, or the HTTP exchange or database "
+                "query), hashed into the audit trail.",
                 "- Every expected result was re-judged blind by a second agent; only confirmed passes were automated.",
-                "- The generated tests passed the static review before any of them was executed.",
+                "- The generated tests passed the static review, clean code rules included, before any of them was executed.",
                 f"- The suite passed {verification['runs']} consecutive runs." if verification else "- No automation in this run.",
                 (f"- Mutation check: with each scenario's expected result removed from the page, "
-                 f"{verification['mutation']['killed']} of {verification['mutation']['mutated']} tests failed, as they must."
+                 f"{verification['mutation']['killed']} of {verification['mutation']['mutated']} tests failed, as they must "
+                 "(below the UI, the response itself is withheld)."
                  if verification and verification.get("mutation") else "- No mutation check in this run."),
                 "- Every scenario step is a sentence of the step vocabulary and names elements that exist in the UI inventory.",
                 "- No agent wrote outside its own area, and no artifact was overwritten.",
@@ -140,6 +166,7 @@ def make_pr_builder(ctx: Context):
                 "- [ ] The scenarios held back from automation have an owner.",
                 "- [ ] The setup gaps, if any, have been added to the field catalog or declared as not generated.",
                 "- [ ] The cost recommendations have an owner, or a reason to keep the current routing.",
+                "- [ ] The rule cards applied in this run have been compared with the documents they cite.",
                 "- [ ] `verify` reports the run as intact.",
             ]),
             "## Decision",

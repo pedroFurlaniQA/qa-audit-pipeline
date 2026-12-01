@@ -10,6 +10,12 @@ that only a human can approve. Before it stops, it deletes the test data it crea
 database, proves the database is clean, and reports what every model call cost and which agent
 could run on a cheaper model.
 
+Requirements are tested at the level where each one belongs: through the user interface, at
+the API, or at the integration level, where the data the backend stored is checked as well.
+What the agents are told about testing comes from a knowledge base of rule cards based on the
+ISTQB syllabi, ISO/IEC/IEEE 29119 and ISO/IEC 25010, retrieved for each task, and the rules
+that matter are enforced by the gates, clean code in the generated tests included.
+
 Each agent has one job, can write in one place, and has its work checked by someone else.
 Everything that happens is recorded in a hash-chained audit trail, so a run can be verified
 afterwards: nothing edited, nothing removed, nothing added.
@@ -22,7 +28,10 @@ flowchart TD
     DG -- findings --> D
     DG -- approved --> E1[2. manual-executor<br/>TC-001]
     DG -- approved --> E2[2. manual-executor<br/>TC-002]
-    DG -- approved --> E3[2. manual-executor<br/>TC-...]
+    DG -- approved --> E3[2. api-executor /<br/>integration-executor<br/>scenarios below the UI]
+    KB[(knowledge base<br/>ISTQB, ISO, clean code)] -. "rule cards<br/>for the task" .-> D
+    KB -.-> BG
+    KB -.-> A
     E1 --> C[3. execution-checker<br/>blind re-judgement from evidence]
     E2 --> C
     E3 --> C
@@ -30,7 +39,7 @@ flowchart TD
     R --> BG[5. bug-reproducer + bug-analyst<br/>video, report and scenario<br/>for each failed scenario]
     BG --> G{6. automation-gate<br/>policy per scenario}
     G -- eligible --> A[7. automation-engineer<br/>pytest + Playwright]
-    A --> V{8. automation-verifier<br/>static review, then 3 runs}
+    A --> V{8. automation-verifier<br/>static and clean code review,<br/>3 runs, mutation check}
     V -- findings --> A
     V -- verified --> J[9. test-data-janitor<br/>deletes the run's rows]
     G -- nothing eligible --> J
@@ -55,16 +64,19 @@ still removes its test data and still shows what it spent.
 | # | Actor | Decides by | Responsibility | Checked by |
 |---|-------|-----------|----------------|------------|
 | 0 | `field-scout` | rules | Compares the inputs of the system with the QA's field catalog and proposes entries for what is missing | human |
-| 1 | `test-designer` | LLM | Writes Gherkin scenarios from the requirements, with boundary values | `design-gate` |
-|   | `design-gate` | rules | Lints the Gherkin; requires every acceptance criterion to be covered | |
-| 2 | `manual-executor` | LLM | Executes one scenario step by step in a real browser, saving a screenshot and a page snapshot per step. One instance per scenario, in parallel | `execution-checker` |
+|   | `standards-librarian` | rules | Retrieves from the knowledge base the rule cards that fit each agent's task, and records which ones were given | human, who signs the cards |
+| 1 | `test-designer` | LLM | Writes Gherkin scenarios from the requirements, at the test levels each one declares, with boundary values | `design-gate` |
+|   | `design-gate` | rules | Lints the Gherkin; requires every acceptance criterion, every declared test level and every demanded technique to be covered | |
+| 2 | `manual-executor` | LLM | Executes one UI scenario step by step in a real browser, saving a screenshot and a page snapshot per step. One instance per scenario, in parallel | `execution-checker` |
+|   | `api-executor` | rules | Executes one `@api` scenario over HTTP, saving every request and response | `execution-checker` |
+|   | `integration-executor` | rules | Executes one `@integration` scenario: the API calls plus read-only checks of what the service stored | `execution-checker` |
 | 3 | `execution-checker` | LLM | Re-judges every expected result from the evidence alone, without seeing the executor's verdict | |
 | 4 | `test-reporter` | rules | Computes the test report, the list of bug candidates and requirement coverage | human |
 | 5 | `bug-reproducer` | rules | Replays each failed scenario in a clean browser session, recording a video, and assembles the triage package | `execution-checker` judges the reproduction |
 |   | `bug-analyst` | LLM | Writes an assessment of each candidate: what kind of problem it looks like, and what to check | `qa-triage` |
 | 6 | `automation-gate` | rules | Decides per scenario whether automation may start, with a reason code | human |
 | 7 | `automation-engineer` | LLM | Writes the automated tests from the actions that were really performed | `automation-verifier` |
-| 8 | `automation-verifier` | rules | Statically reviews the generated code, then runs it three times in a row | |
+| 8 | `automation-verifier` | rules | Reviews the generated code statically, clean code rules included, runs it three times in a row, then takes the expected results away and requires every test to fail | |
 | 9 | `test-data-janitor` | rules | Deletes from the database the rows this run created | `cleanup-auditor` |
 |   | `cleanup-auditor` | rules | Checks through a read-only connection that nothing from the run is left and every table is back to its size | |
 | 10 | `cost-auditor` | rules | Reports tokens and cost per agent, what the routing saved, what was spent on rework, and which tier to trial | human |
@@ -79,7 +91,7 @@ should not be able to state something the evidence does not support.
 
 ### How agents, skills and the workflow fit together
 
-There are 16 agents: 5 that use a model and 11 that are plain code. Two roles are people.
+There are 19 agents: 5 that use a model and 14 that are plain code. Two roles are people.
 
 ```mermaid
 flowchart LR
@@ -114,13 +126,14 @@ flowchart LR
 
 | Agent | Skills it loads |
 |-------|-----------------|
-| `test-designer` | `gherkin-writing`, `step-vocabulary`, `test-design-techniques`, `test-data-placeholders` |
+| `test-designer` | `gherkin-writing`, `step-vocabulary`, `test-design-techniques`, `service-test-design`, `test-data-placeholders`, `standards` |
 | `manual-executor` | `manual-execution`, `step-vocabulary`, `test-data-placeholders`, `untrusted-content` |
-| `execution-checker` | `evidence-judgement`, `untrusted-content` |
-| `bug-analyst` | `bug-analysis`, `untrusted-content` |
-| `automation-engineer` | `playwright-automation`, `step-vocabulary`, `test-data-placeholders` |
+| `execution-checker` | `evidence-judgement`, `service-evidence`, `untrusted-content` |
+| `bug-analyst` | `bug-analysis`, `service-evidence`, `standards`, `untrusted-content` |
+| `automation-engineer` | `playwright-automation`, `service-automation`, `clean-test-code`, `step-vocabulary`, `test-data-placeholders`, `standards` |
 
-Nine skills in total. The version and SHA-256 of every skill, and the list each agent loaded,
+Fourteen skills in total. Skills say how the job is done in this pipeline; the rule cards of the
+knowledge base, retrieved per task, say what the testing standards require for the case at hand. The version and SHA-256 of every skill, and the list each agent loaded,
 are written into the first event of every run.
 
 ## Before the first run: what the QA sets up
@@ -176,6 +189,10 @@ flowchart LR
 | 15 | Which models can read screenshots | `vision` in `config/model-routing.yaml` | execution checker | recorded per call in the audit trail |
 | 16 | Lessons the agents carry between runs | `skills/lessons.yaml` | the agent each lesson names | only approved lessons load |
 | 17 | A known-good scenario set for a dry run (optional) | `specs/<feature>.offline.feature` | offline mode | the dry run itself |
+| 18 | The test levels each requirement is verified at | `levels` in the spec | designer, design gate | design gate G018/G019 |
+| 19 | The API contract: endpoints, methods and request fields | `system_under_test.api` in the spec | designer, design gate, API and integration executors | `spec.load_spec`, design gate G020 |
+| 20 | The knowledge base: rule cards, their sources and who reviewed them | `knowledge/sources.yaml`, `knowledge/rules/*.yaml`, `knowledge/local/` | standards librarian, designer, analyst, engineer | `knowledge.load_knowledge`, `python -m qa_audit knowledge check` and `eval` |
+| 21 | Clean code rules for generated tests | `stages/verify.py` (`_clean_code`), `skills/clean-test-code` | engineer, verifier | static review C001 to C006 |
 
 ### 1. Requirements and acceptance criteria
 
@@ -253,6 +270,10 @@ agents read, the design gate and the offline stand-in are all generated from tha
 | Then | `the user should not see "<text>"` | `expect(...).not_to_be_visible()` |
 | Then | `the URL should contain "<text>"` | `expect(page).to_have_url(re.compile(...))` |
 
+These are the sentences of the UI level. The API and integration levels have five more, with
+"the client" as the actor; they are listed under
+[Test levels](#c-test-levels-api-integration-and-the-backends-data).
+
 Steps are always written in the third person, about the user: "the user clicks", never
 "I click". A scenario describes behaviour of the product from the user's side, not the
 tester's own actions, and it has to read the same whoever executes it. Rule G013 rejects a
@@ -299,6 +320,10 @@ designer as feedback for the next round.
 | G015 | A step names a page, field, button or link that does not exist in the UI inventory |
 | G016 | A requirement declares a boundary and no `@boundary` scenario types the value below, at or above it |
 | G017 | A requirement demands a technique (`boundary`, `negative`, `equivalence`) and no scenario is tagged with it |
+| G018 | A scenario has two test level tags, or uses a step of another level (a browser step in an `@api` scenario) |
+| G019 | A requirement declares a test level (`levels`) and none of its scenarios is at that level |
+| G020 | A step calls an endpoint, sets a request field or names a table or column that does not exist |
+| G021 | A high-risk requirement has no scenario tagged with a technique: only its happy path is tested |
 
 To add a rule: add a check to `gherkin.lint` with a new id, and add a case to the
 parametrised test in `tests/test_gherkin.py` that breaks only that rule. A rule without a test
@@ -332,17 +357,24 @@ Generated code is reviewed before it is executed, and the files around it are no
 | A002 | It imports anything other than `re`, `pytest` and `playwright.sync_api` (`ALLOWED_IMPORTS`) |
 | A003 | It sleeps, skips, xfails, or uses `eval`, `exec`, `open`, `__import__`, `getattr` (`FORBIDDEN_CALLS`) |
 | A004 | A test is not named `test_tc_NNN_...` or lacks its `tc` / `req` markers |
-| A005 | A test has no `expect(...)` assertion |
+| A005 | A test has no `expect(...)` and no `assert` |
 | A006 | An approved scenario has no test, or a test covers something not approved |
 | A007 | It hardcodes a URL instead of using `base_url` |
 | A008 | It contains a secret value |
 | A009 | The suite could not be run to completion |
 | A010 | A test fails or is flaky over `FLAKE_RUNS` consecutive runs |
-| A011 | A test still passes when the expected result of its scenario is removed from the page (mutation check) |
+| A011 | A test still passes when the expected result of its scenario is taken away: the text removed from the page, or the response and the stored rows withheld (mutation check) |
+| C001 | A test has more than 30 statements |
+| C002 | A test has a branch, a loop or exception handling |
+| C003 | The file has a `print`, a `breakpoint` or a debugger call |
+| C004 | Something is imported and never used, or a test asks for a fixture it does not use |
+| C005 | Two tests have the same body |
+| C006 | An element is located by page structure (`page.locator` with CSS or XPath) instead of role, label or text |
 
 The harness the tests run in is written by the pipeline, not by the engineer agent:
-`conftest.py` provides the `page`, `base_url` and `data` fixtures and `pytest.ini` turns on
-strict markers. Both live in `stages/automation.py`. If the team's suite needs a new fixture
+`conftest.py` provides the `page`, `api`, `db`, `base_url`, `data` and `fake` fixtures and
+`pytest.ini` turns on strict markers. `api` is the only way a test reaches the service and `db`
+is a read-only connection that can count rows and nothing else. Both live in `stages/automation.py`. If the team's suite needs a new fixture
 (an authenticated session, an API client for setup), the QA adds it there and, if it needs a
 new import, to `ALLOWED_IMPORTS`. The agent can only use what the QA provided.
 
@@ -517,17 +549,23 @@ From the bundled offline run (token counts are estimates in offline mode):
 
 | Agent | Tier | Calls | Input tokens | Cost | Share | Recommendation |
 |-------|------|-------|--------------|------|-------|----------------|
-| test-designer | premium | 1 | 2,557 | $0.0852 | 44% | DOWNGRADE CANDIDATE |
-| manual-executor | economy | 33 | 50,076 | $0.0524 | 27% | KEEP |
-| execution-checker | standard | 10 | 6,418 | $0.0220 | 11% | DOWNGRADE CANDIDATE |
-| bug-analyst | standard | 1 | 979 | $0.0056 | 3% | DOWNGRADE CANDIDATE |
-| automation-engineer | standard | 1 | 3,230 | $0.0270 | 14% | DOWNGRADE CANDIDATE |
+| test-designer | premium | 1 | 5,148 | $0.1551 | 47% | DOWNGRADE CANDIDATE |
+| manual-executor | economy | 33 | 56,074 | $0.0584 | 18% | KEEP |
+| execution-checker | standard | 17 | 18,010 | $0.0585 | 18% | DOWNGRADE CANDIDATE |
+| bug-analyst | standard | 1 | 2,175 | $0.0092 | 3% | DOWNGRADE CANDIDATE |
+| automation-engineer | standard | 1 | 6,998 | $0.0483 | 15% | DOWNGRADE CANDIDATE |
 
-46 calls, $0.1924, 83% less than the same calls with every agent on the premium tier.
+53 calls, $0.3295, 80% less than the same calls with every agent on the premium tier.
 
 The table also shows where tokens go: the executor makes one call per step and sends its
-skills every time, so it reads 50,000 tokens to write 468. That is the reason it is on the
-cheapest tier, and the first place to apply prompt caching with a real provider.
+skills every time, so it reads 56,000 tokens to write 468. That is the reason it is on the
+cheapest tier, and the first place to apply prompt caching with a real provider. The three
+API and integration scenarios add no executor calls at all: they are executed by code, and
+only the checker's seven judgements on them use a model. The designer and the engineer cost
+more than before because they now read the rule cards and the skills for the levels below
+the UI.
+
+Figures are for the bundled spec: ten scenarios, seven through the UI.
 
 A recommendation is a prompt for a trial, not a change. Only a person edits the routing file,
 and one clean run is not enough evidence to move a tier: change one agent at a time and compare
@@ -607,6 +645,11 @@ model, and running it with `--inject` proves the controls fire on this setup too
 - [ ] Every LLM agent has a tier and a written reason in the routing file; the checker's model differs from the executor's
 - [ ] Prices in the routing file are the real ones, and the run budget is set
 - [ ] Every table a test can write to, side effects included, is declared under `database.cleanup`
+- [ ] Every requirement lists the test levels it is verified at; a rule the service enforces is tested at the API
+- [ ] The API contract in the spec lists every endpoint a scenario may call and maps its request fields to the field catalog
+- [ ] Every rule card has been compared with the section it cites and signed (`reviewed_by`); `knowledge check` reports zero unreviewed
+- [ ] The team's own testing rules are cards too, with a source, and `knowledge eval` passes
+- [ ] The clean code rules and their limits have been read and agreed by the people who will maintain the tests
 - [ ] An offline dry run passes, and the `--inject` runs show each control firing
 
 ### Who does what
@@ -624,6 +667,8 @@ model, and running it with `--inject` proves the controls fire on this setup too
 | Write and version the skills; decide which agent loads which | owns | follow them | |
 | Maintain the evaluation sets and run them before changing a skill or a model | owns | are measured | |
 | Approve lessons from triage into `skills/lessons.yaml` | owns | propose | |
+| Write, review and sign the rule cards of the knowledge base | owns | receive the cards that fit their task | consulted |
+| Declare the API contract and the test levels of each requirement | owns | | |
 | Decide whether each bug candidate is a real bug | owns | prepare the package | |
 | File the ticket of a confirmed bug in the tracker | owns | write the ticket | |
 | Settle disputed results | owns | | consulted |
@@ -852,15 +897,282 @@ passes was not checking what its scenario expects, and the round is rejected (A0
 the engineer writes tests whose assertion is "the page body is visible". They pass three runs
 in a row, and the mutation check rejects all six.
 
+## Standards, clean code and test levels: three more things the QA owns
+
+The agents now work from the profession's own rules, write code a reviewer would accept, and
+test below the user interface. Each of the three needs something from the QA engineer. As
+before: what it is, where it lives, the steps to adopt it, and how to see it working.
+
+```mermaid
+flowchart TD
+    subgraph KB["Knowledge base, owned by the QA"]
+        direction TB
+        SRC[/"sources.yaml<br/>ISTQB, ISO, Clean Code"/] --> CARDS[/"rule cards<br/>when, rule, how, enforced_by"/]
+        LOCAL[/"knowledge/local<br/>your licensed documents"/]
+    end
+    TASK[the task of an agent<br/>a requirement, a failed test,<br/>a level to automate] --> LIB[standards-librarian<br/>lexical retrieval, no model]
+    CARDS --> LIB
+    LOCAL --> LIB
+    LIB -- "the cards that fit" --> AG((designer, analyst,<br/>engineer))
+    LIB -. "which cards, for whom" .-> AUD[(audit trail<br/>and pull request)]
+    AG --> OUT[scenarios, assessment, tests]
+    OUT --> GATE{gates<br/>G and A rules, C rules}
+    CARDS -. "enforced_by" .-> GATE
+```
+
+### A. The knowledge base: ISTQB, ISO and clean code as rule cards, retrieved per task
+
+**What it is.** A skill tells an agent how to do its job here. It cannot hold every rule of the
+profession, and it should not: most rules do not apply to most tasks. The knowledge base holds
+those rules as cards, and each agent receives only the cards that match the task in front of it
+(retrieval-augmented generation). A card answers the three questions that matter: when the
+rule applies, what it requires and how it is done in this pipeline.
+
+```yaml
+- id: KB-CTFL-BOUNDARY
+  source: ISTQB-CTFL            # an entry of knowledge/sources.yaml
+  section: "4.2.2"              # where to open the document
+  topic: Boundary value analysis
+  agents: [test-designer]       # who receives it when it matches
+  keywords: [boundary, limit, threshold, minimum, maximum, edge]
+  when: A requirement states a limit, a threshold, a minimum or a maximum.
+  rule: Defects concentrate at the edges of a range. Test the limit itself and the closest
+        values on each side of it; a typical value does not replace them.
+  how: The requirement declares each boundary with its three values. Write one scenario per
+       value, entering exactly that value, tagged @boundary.
+  enforced_by: [G016, G017]     # the gate rules that fail a run when the card is ignored
+  reviewed_by: ""               # the person who compared the card with the section
+```
+
+The bundled base has 40 cards from 8 sources:
+
+| Source | Edition | What its cards cover |
+|--------|---------|----------------------|
+| ISTQB Foundation Level syllabus | v4.0.1 | Testing principles, traceability, test levels and types, the test design techniques, acceptance criteria, entry and exit criteria, prioritisation, the test pyramid, risk, test and defect reports |
+| ISTQB Advanced Level Test Automation Engineering syllabus | v2.0 | Layers of a test automation framework, maintainability, API automation |
+| ISO/IEC/IEEE 29119-2, -3 and -4 | 2021 | The dynamic test processes, test case specification, test data, incident report, specification-based techniques |
+| ISO/IEC 25010 | 2023 | Functional suitability, security of test assets, maintainability of test code |
+| Clean Code (Robert C. Martin) | 2008 | Names, small functions, one concept per test, independent and repeatable tests, duplication, dead code |
+| Playwright documentation | online | User-facing locators and web-first assertions |
+
+Three choices make it auditable:
+
+- **The cards are this project's words, not the standards' text.** The ISTQB syllabi are free to
+  download; the ISO standards are sold. A card cites the section and paraphrases the rule; it
+  never quotes. `knowledge/sources.yaml` says how far each reference was checked.
+- **Retrieval is lexical and deterministic.** It is BM25 over the topic, the keywords and the
+  text of the cards, in `src/qa_audit/knowledge.py`: no model, no network, no index to rebuild.
+  The same task always retrieves the same cards. A card that shares no word with the task is
+  not returned at all: no rule is better than a wrong rule.
+- **A rule that matters is not left to the agent.** `enforced_by` names the gate rules that
+  reject the work when the card is ignored. 27 of the 40 cards are enforced that way; the other
+  13 are guidance (decision tables, state transitions, exploratory testing and others), and the
+  pull request says which is which.
+
+Who gets cards, and when:
+
+| Agent | Retrieved for | Why |
+|-------|---------------|-----|
+| `test-designer` | each requirement: its title, criteria, risk, techniques and levels | The technique and the level depend on the requirement |
+| `bug-analyst` | each bug candidate | What a defect report must contain and how to classify an anomaly |
+| `automation-engineer` | each test level it automates | Clean code, framework layers, API automation or locators |
+| `manual-executor`, `execution-checker` | never | They are called once per step; cards on every call would be paid for dozens of times per run and their job is mechanical |
+
+What a run records: the hash of the knowledge base and how many cards nobody has signed (first
+event), the base as used (`00-intake/knowledge.json`), one `knowledge.retrieved` event per
+retrieval with the cards and their scores, and a "Standards applied" table in the pull request.
+
+**Steps for the QA.**
+
+1. Get the documents. Download the two ISTQB syllabi from istqb.org. Buy ISO/IEC/IEEE 29119
+   parts 2, 3 and 4 and ISO/IEC 25010 through your company; do not rely on summaries.
+2. Review every bundled card. Open the section it cites, compare, correct `rule` and `how`
+   if needed, and sign it: `reviewed_by: "Your Name, 2026-12-01"`. The bundled cards are
+   unsigned on purpose, and `python -m qa_audit knowledge check` counts the unsigned ones.
+3. Add your company's own rules as cards: the test policy, the definition of done, the
+   regulated checks of your domain. Register the document in `knowledge/sources.yaml`
+   (title and edition are required), then add cards to a file in `knowledge/rules/`.
+4. Write `how` for your product. "Test the boundary" is in the syllabus; "the limit of a
+   transfer is in the `limits` table, test it at the API" is what makes the card useful.
+5. Decide, card by card, whether it is enforced. If the rule must never be skipped and no gate
+   rule checks it, write the gate rule: add it to `src/qa_audit/rules.py`, implement it in
+   `gherkin.lint` or `stages/verify.py`, add a test that breaks only that rule, then list it
+   under `enforced_by`. A card that names a rule that does not exist stops the run.
+6. Choose who receives each card with `agents`. Use `[]` for a card that documents a control
+   for people (independence of testing, entry and exit criteria) and is not for an agent.
+7. Add keywords in the words your requirements use. Retrieval matches words, not meanings:
+   a card about limits is found by "threshold" only if "threshold" is in it.
+8. Add a case to `evals/knowledge.yaml` for every new card (a task and the cards it must
+   retrieve) and run `python -m qa_audit knowledge eval`. It fails below the threshold.
+9. Optional: let the agents read your documents. Put the licensed files in `knowledge/local/`
+   as `.md` or `.txt` (or `.pdf`, after `pip install pypdf`). They are cut into passages and
+   retrieved next to the cards. The folder is git-ignored. Before you do it, check that your
+   licence allows excerpts to be sent to the model provider you use.
+10. Set `KNOWLEDGE_TOP_K` in `.env` (default 3 cards per retrieval). More cards cost tokens on
+    the designer and the engineer; the cost report shows it.
+
+**See it working.**
+
+```
+python -m qa_audit knowledge check
+python -m qa_audit knowledge search "the transfer limit is 5000 per day" --agent test-designer
+python -m qa_audit knowledge eval
+```
+
+`check` validates the base and prints the map from gate rules to cards. `search` shows what an
+agent would be given for a task. After a run, open the "Standards applied" section of the pull
+request and `00-intake/knowledge.json`.
+
+### B. Clean code in the generated tests
+
+**What it is.** The automated tests are merged into a repository and maintained by people, so
+they are reviewed like a colleague's code, before any of them is executed. The verifier reads
+the code (it parses it; it does not run it) and rejects the file on six rules:
+
+| Rule | Demands | Based on |
+|------|---------|----------|
+| C001 | A test has at most 30 statements | Clean Code ch. 3 (small functions) |
+| C002 | No `if`, loop, `try` or conditional expression in a test | Clean Code ch. 9 (one concept per test) |
+| C003 | No `print`, `breakpoint` or debugger call | Clean Code ch. 17 (leftovers) |
+| C004 | No unused import; a test asks only for the fixtures it uses | Clean Code ch. 17 (dead code) |
+| C005 | No two tests with the same body | Clean Code ch. 17 (duplication) |
+| C006 | No element located by CSS or XPath; role, label or text only | ISTQB TAE 4.3.1 (maintainability), Playwright best practices |
+
+The older rules of the static review are clean code too and stay as they were: names that
+carry the test case (A004), a real assertion (A005), no sleeps (A003), no hardcoded address
+(A007), one test per scenario (A006). The engineer is told all of this by the
+`clean-test-code` skill, which shows a bad test and a good one, and by the clean code cards of
+the knowledge base. ISO/IEC 25010 names the quality these rules protect: maintainability.
+
+This is about the tests the agents generate. The pipeline's own code is linted with ruff,
+configured in `pyproject.toml`.
+
+**Steps for the QA.**
+
+1. Read `skills/clean-test-code/SKILL.md` with the people who will maintain the tests. Change
+   the examples to your product's pages and naming conventions.
+2. Agree on the limits. `MAX_TEST_STATEMENTS` (30) is in `stages/verify.py`; `MAX_STEPS` (12)
+   limits the scenario itself in `gherkin.py`. A long test usually means a long scenario: fix
+   it at the design stage.
+3. To add a rule (for example, "no magic numbers in assertions"): give it an id in
+   `src/qa_audit/rules.py`, implement it in `_clean_code` in `stages/verify.py`, add a case to
+   `tests/test_verifier.py` that breaks only that rule, add a row to the skill so the engineer
+   knows, and list the id under `enforced_by` of the card it comes from.
+4. To relax a rule, change it in the same places and say why in the commit. Do not let the
+   engineer agent be the judge: the rules are code, and the agent cannot write them.
+5. If the tests need a helper (a login step repeated in every test), add it as a fixture to
+   the harness in `stages/automation.py`. The agent may not write helpers of its own.
+
+**See it working.**
+
+```
+python -m qa_audit run specs/tessera-store.yaml --offline --inject unclean-test
+```
+
+Round 1 is rejected with C002, C003, C004 and C006 before a single test runs; round 2 is clean.
+The findings are in `08-verification/round-1.json`.
+
+### C. Test levels: API, integration and the backend's data
+
+**What it is.** A requirement is tested where it lives. A rule the service enforces is checked
+at the service; the screens are checked for what only a screen can show. Each requirement
+lists its `levels`, and the design gate requires a scenario at each one.
+
+| Level | Tag | In ISTQB terms | What a scenario shows | Executed by | Evidence per step |
+|-------|-----|----------------|-----------------------|-------------|-------------------|
+| `ui` | none | system testing, through the user interface | What a person sees and can do | `manual-executor` (model, real browser) | Screenshot and page snapshot |
+| `api` | `@api` | component integration testing of an interface (the API contract) | The answer to a right request and to a wrong one | `api-executor` (code) | The request and the response |
+| `integration` | `@integration` | component integration testing across service and database | What the service stored and triggered behind the answer: the backend's data and side effects | `integration-executor` (code) | The exchange, and each query with its row count |
+
+"Backend" is not a level of its own here: the backend is what the `api` and `integration`
+levels reach. The API level checks what it answers; the integration level checks what it did.
+
+The sentences of the levels below the UI, from the same vocabulary file:
+
+| Level | Kind | Sentence | Becomes in the automated test |
+|-------|------|----------|-------------------------------|
+| api, integration | When | `the client sets the request field "<field>" to "<text>"` | `api.set_field("<field>", ...)` |
+| api, integration | When | `the client sends a "<method>" request to "<endpoint>"` | `api.send("<method>", "<endpoint>")` |
+| api, integration | Then | `the response status should be "<expected>"` | `assert api.status == <expected>` |
+| api, integration | Then | `the response field "<field>" should be "<expected>"` | `assert api.field("<field>") == ...` |
+| integration | Then | `the "<table>" table should have "<expected>" rows where "<column>" is "<value>"` | `assert db.count("<table>", "<column>", ...) == <expected>` |
+
+The actor is "the client", the system that calls the service. The rule about the third person
+is the same at every level: never "I".
+
+```gherkin
+  @TC-010 @REQ-005 @AC-005-3 @integration
+  Scenario: A customer registered through the API is stored and welcomed
+    When the client sets the request field "name" to "{{fake.customer_name}}"
+    And the client sets the request field "email" to "{{fake.customer_email}}"
+    And the client sets the request field "phone" to "{{fake.customer_phone}}"
+    And the client sends a "POST" request to "/api/customers"
+    Then the response status should be "201"
+    And the "customers" table should have "1" rows where "email" is "{{fake.customer_email}}"
+    And the "email_outbox" table should have "1" rows where "recipient" is "{{fake.customer_email}}"
+```
+
+What changes below the UI, and what does not:
+
+| Stage | UI level | API and integration levels |
+|-------|----------|----------------------------|
+| Execution | A model finds the element each step names | Code: the sentence already says which field, endpoint and value. No model call, no tokens, nothing to guess |
+| Independent check | The checker re-judges from the snapshot and the screenshot | The same checker re-judges from the exchange or the query, blind to the executor's verdict |
+| Bug candidate | Reproduced in a clean browser session, on video | Repeated from scratch with new data; the package carries the exchange, and says there is no video because there is no screen |
+| Automation | Playwright, through the `page` fixture | The `api` and `db` fixtures of the harness; no browser is opened |
+| Mutation check | The expected text is removed from the page | The response and the row count are withheld; the test must fail |
+| Test data | Generated from the field catalog, deleted after the run | The same: request fields map to the catalog, rows carry the run tag |
+
+**Steps for the QA.**
+
+1. Declare the API contract in the spec, under `system_under_test.api.endpoints`: method, path
+   and request fields of every endpoint a scenario may call. Nothing else can be called.
+2. Map each request field to the entry of the field catalog that generates it
+   (`email: customer_email`), or to `null` when its values are chosen by the scenario. A mapped
+   field must be sent as its `{{fake.<name>}}` placeholder; only a `@negative` scenario may
+   send an invalid value written by hand.
+3. Give each requirement its `levels`. Ask where the rule is implemented: validation and
+   business rules belong at `api`, what must be stored or triggered at `integration`, what the
+   user sees at `ui`. One requirement can have more than one.
+4. Write acceptance criteria that can be checked at that level: the status code and the exact
+   error text for an API criterion; which table gets how many rows for an integration one.
+5. Check `database.cleanup` again. An API scenario writes to the same tables as the screens,
+   and anything it creates must carry the run tag in a declared column.
+6. For anything the five sentences cannot say (a header, a query string, a token), add a
+   sentence: a step in `skills/step-vocabulary/vocabulary.yaml` with its `levels`, its handling
+   in `stages/service.py`, the matching method on the `api` fixture in `stages/automation.py`,
+   and a test. Until it exists, the design gate rejects the scenario instead of letting an
+   agent improvise.
+7. Read `skills/service-test-design`, `service-evidence` and `service-automation` and adapt
+   their examples to your API.
+
+**See it working.**
+
+```
+python -m qa_audit run specs/tessera-store.yaml --offline
+```
+
+TC-008 and TC-009 run through the `api-executor`, TC-010 through the `integration-executor`.
+Open `02-manual/TC-009/step-04.txt` for the refused request, `02-manual/TC-010/step-06.txt` for
+the query, and the last three tests of `07-automation/round-1/test_scenarios.py`.
+
+**Limits.** JSON over HTTP only, without authentication headers. Integration means API plus
+database: a scenario cannot yet act on the UI and assert on the database. SQLite only. Other
+test types (performance, security, accessibility, contract testing against an OpenAPI file)
+are not executed by any agent: plan them as `@manual` or in their own tools.
+
 ## What a run produces
 
 ```
-runs/20261201-115140-f28f/
+runs/20261201-135241-1c05/
   00-intake/                        spec.yaml, model-routing.yaml (the rules this run was held to),
-                                    db-baseline.json, ui-inventory.json, field-coverage.json,
-                                    field-proposals.yaml (if gaps)
+                                    db-baseline.json, ui-inventory.json, service-inventory.json (API contract
+                                    and database schema), knowledge.json (the rule cards as used),
+                                    field-coverage.json, field-proposals.yaml (if gaps)
   01-design/round-1/                feature.feature, review.json (gate verdict and findings)
-  02-manual/TC-001/                 execution.json, step-01.png, step-01.txt, ... per step
+  02-manual/TC-001/                 execution.json, step-01.png, step-01.txt, ... per step (UI scenario)
+  02-manual/TC-008/                 execution.json, step-01.txt, ... the HTTP exchange or the database query
+                                    of each step (API and integration scenarios; no screenshots)
   03-check/TC-001.json              the independent judgement of each expected result
   04-report/                        test-report.md, test-report.json
   05-bugs/BUG-001/                  reproduction.webm (video), report.md, scenario.feature,
@@ -883,6 +1195,10 @@ the [test report](docs/sample-run/test-report.md), the bug package
 ([report](docs/sample-run/BUG-001-report.md), [video](docs/sample-run/BUG-001-reproduction.webm),
 [scenario](docs/sample-run/BUG-001-scenario.feature)) and the [ticket](docs/sample-run/BUG-001-ticket.md)
 created when it was confirmed, the [UI inventory](docs/sample-run/ui-inventory.json), the
+[service inventory](docs/sample-run/service-inventory.json), an
+[API exchange](docs/sample-run/TC-009-api-exchange.txt) and a
+[database query](docs/sample-run/TC-010-database-query.txt) kept as evidence, the
+[knowledge base as used](docs/sample-run/knowledge.json), the
 [generated tests](docs/sample-run/test_scenarios.py), the
 [cost report](docs/sample-run/cost-report.md) and the [cleanup audit](docs/sample-run/cleanup-audit.json).
 
@@ -978,6 +1294,12 @@ can make an agent misbehave. These are real runs:
 | The boundary values of a requirement are not all tested | Design gate, rule G016 | Round rejected naming the missing value |
 | The element a step needs is not on the page | The executor answers "cannot" instead of clicking something else | The scenario is `BLOCKED` with the reason; nothing wrong is clicked |
 | Generated tests assert something that is always true (`--inject vacuous-test`) | Mutation check, rule A011 | Round rejected after three green runs; round 2 verified |
+| The API accepts a request it must refuse (a broken copy of the service, in the tests) | API executor, confirmed by the blind check, then repeated from scratch | A bug candidate with the HTTP exchange instead of a video; the scenario is held back from automation |
+| A scenario calls an endpoint that is not in the API contract, or names a table that does not exist | Design gate, rule G020 | Round rejected with the endpoints, fields, tables and columns that do exist |
+| An `@api` scenario opens a page, or a requirement's declared level has no scenario | Design gate, rules G018 and G019 | Round rejected naming the level |
+| A high-risk requirement is tested on its happy path only | Design gate, rule G021 | Round rejected asking for a scenario with a technique |
+| The engineer leaves a branch, a `print`, a CSS selector and unused fixtures (`--inject unclean-test`) | Clean code review, rules C002, C003, C004 and C006, before anything is executed | Round 1 rejected without being run, round 2 verified |
+| A rule card cites a source that is not registered, or a gate rule that does not exist | Knowledge loader | The run does not start |
 | A skill is missing, unused or malformed | Skill loader | The run does not start |
 | An agent is worse than its threshold on the evaluation set | `python -m qa_audit eval` | Exit code 1, with the failed cases and what the agent answered |
 | An agent needs retries or revision rounds | Cost auditor | The rework cost is reported and the agent gets a `REVIEW` recommendation |
@@ -1089,6 +1411,16 @@ Verified, with 138 tests passing:
 - cost: every call is metered and attributed to the model the routing file assigns; totals,
   baseline, rework and the three recommendations; the budget guard
 - the human review: refused for agents, for blocked runs, for tampered runs and for a second decision
+- test levels: API and integration scenarios executed over a real HTTP server and a real
+  database, checked blind, automated with the `api` and `db` fixtures and mutated by
+  withholding the response; a failure below the UI packaged with its exchange; the level
+  rules of the gate (G018 to G021)
+- clean code: each of the six rules catches its violation, and a run with an unclean test is
+  sent back before anything is executed
+- the knowledge base: every card cites a registered source and only real gate rules; broken
+  cards stop the run; retrieval gives each agent only its own cards and is measured at 100%
+  recall on 15 tasks; local documents are cut into passages; a run records the base and
+  every retrieval
 
 Not verified yet:
 
@@ -1104,6 +1436,18 @@ Not verified yet:
   stand-in cannot see, so no test shows a visual defect being caught.
 - The skills as prompts. They are the instructions a real model would get, and they have been
   exercised only through the stand-in, which ignores them.
+- The rule cards against the standards. Section numbers and titles of the ISTQB syllabi were
+  compared with the published PDFs, and the ISO clause titles with the publisher's previews;
+  the body of the ISO standards was not read, the Clean Code chapter numbers were written from
+  memory, and no card has been signed by a person. `knowledge/sources.yaml` records this per
+  source. Treat every card as a draft until someone reviews it.
+- Whether a model follows the cards. They are in the prompt; the stand-in does not read them.
+  What is verified is that the right cards are retrieved and that the gates enforce the rules
+  they are linked to.
+- Retrieval on your requirements. The evaluation set was written together with the cards, so
+  100% says the mechanism works, not that your wording will find the right card. Lexical
+  retrieval misses synonyms that are not in a card's keywords.
+- PDF ingestion of local documents: the code path needs `pypdf` and was not run.
 - Databases other than SQLite.
 - Filing the ticket in a real tracker. The ticket is written as a file; nothing is sent anywhere.
 
@@ -1125,6 +1469,15 @@ Run the pipeline without an API key:
 ```
 python -m qa_audit run specs/tessera-store.yaml --offline
 python -m qa_audit run specs/tessera-store.yaml --offline --inject false-pass --inject weak-test
+python -m qa_audit run specs/tessera-store.yaml --offline --inject unclean-test
+```
+
+Check the knowledge base, search it as an agent would and measure its retrieval:
+
+```
+python -m qa_audit knowledge check
+python -m qa_audit knowledge search "an order above the limit is refused" --agent test-designer
+python -m qa_audit knowledge eval
 ```
 
 Check a run, triage its bug candidates and record the review (the run id is printed at the end of `run`):
@@ -1206,6 +1559,15 @@ python -m qa_audit.fakedata specs/tessera-store.fields.yaml --tag qademo
 - [x] Model routing per agent, metered calls, run budget, cost report with recommendations
 - [x] Bug candidates: reproduction on video, triage package, QA triage, ticket on confirmation
 - [x] Skills as versioned files, one step vocabulary, UI inventory, evaluation sets, test design techniques in the gate, checker with vision, lessons from triage, mutation check
+- [x] Test levels below the UI: API and integration executors, service evidence, `api` and `db` fixtures, mutation by withholding the response
+- [x] Knowledge base of rule cards (ISTQB, ISO 29119, ISO 25010, clean code) with deterministic retrieval, links to gate rules and its own evaluation
+- [x] Clean code review of the generated tests (C001 to C006)
+- [ ] Semantic retrieval (embeddings and a reranker) next to the lexical one, compared on the same evaluation set
+- [ ] A reviewed-cards-only mode: refuse to give an agent a card nobody signed
+- [ ] Import the API contract from an OpenAPI file, and contract tests against it
+- [ ] Authentication, headers and query strings in the API sentences
+- [ ] Integration scenarios that act on the UI and assert on the database
+- [ ] Non-functional test types: performance, security and accessibility, each with its own executor
 - [ ] Prompt caching for the per-step calls of the executor, which resend the same skills every time
 - [ ] Evaluation cases with screenshots, to measure what the vision adds
 - [ ] UI inventory that follows flows, to cover elements that appear only after an action
@@ -1220,7 +1582,6 @@ python -m qa_audit.fakedata specs/tessera-store.fields.yaml --tag qademo
 - [ ] Databases other than SQLite
 - [ ] Measure the LLM agents with a real model: scenario quality, checker agreement rate, first-round pass rate of generated tests
 - [ ] Open the pull request for real (branch, commit of the tests, `gh pr create` as draft) and read the decision back from the review
-- [ ] Mutation check for generated tests: each test must fail when its expected result is broken
 - [ ] Hosted systems under test (a `base_url` and an allowlist instead of a local directory)
 - [ ] Sign the audit head, so the trail is protected against someone who can rewrite the whole file
 # qa-audit-pipeline

@@ -1,0 +1,2 @@
+QUERY customers WHERE email = "qae32f923b.930076@example.test"
+ROWS 1

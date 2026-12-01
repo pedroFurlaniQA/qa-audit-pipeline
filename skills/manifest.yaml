@@ -8,7 +8,9 @@ agents:
     - gherkin-writing
     - step-vocabulary
     - test-design-techniques
+    - service-test-design
     - test-data-placeholders
+    - standards
   manual-executor:
     - manual-execution
     - step-vocabulary
@@ -16,11 +18,17 @@ agents:
     - untrusted-content
   execution-checker:
     - evidence-judgement
+    - service-evidence
     - untrusted-content
   bug-analyst:
     - bug-analysis
+    - service-evidence
+    - standards
     - untrusted-content
   automation-engineer:
     - playwright-automation
+    - service-automation
+    - clean-test-code
     - step-vocabulary
     - test-data-placeholders
+    - standards

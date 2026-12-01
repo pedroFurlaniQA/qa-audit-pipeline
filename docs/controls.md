@@ -28,6 +28,12 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | C-19 | Mutation check: with the expected result of its scenario removed from the page, every generated test must fail | Automated tests that are green and check nothing | `stages/verify._mutation_check`, harness `conftest.py` | `test_tests_that_pass_without_the_expected_result_are_rejected_by_mutation`, `test_real_tests_fail_when_the_expected_result_is_removed` |
 | C-20 | Measured agents: an evaluation set and a threshold per LLM agent, run through the same path as a run, with an exit code | Changing a skill, a lesson or a model on the strength of one good-looking run | `evalsuite.py`, `evals/*.yaml` | `test_evaluation_sets_measure_every_agent_and_fail_the_one_that_is_wrong`, `test_an_evaluation_can_trial_an_agent_on_another_tier` |
 | C-21 | Approved lessons: a rejected bug candidate proposes a lesson; it reaches an agent only after a named person approves it, and only the agent it names | The same design mistake repeated run after run, or agents rewriting their own instructions | `run.approve_lesson`, `skills.load_skills` | `test_a_rejected_candidate_needs_a_reason_and_creates_no_ticket` |
+| C-22 | Test levels: a requirement declares the levels it is verified at, a scenario has one level and uses only its sentences, and every declared level has a scenario | A business rule checked only through the screens, or a "API test" that quietly drives a browser | `gherkin.lint` (G018, G019), `spec.load_spec` | `test_each_rule_catches_its_violation` (gherkin), `test_test_design_demands_in_the_spec_are_validated` |
+| C-23 | Depth follows risk: a high-risk requirement needs a scenario tagged with a technique besides its happy path | The most important behaviour getting the thinnest testing | `gherkin.lint` (G021) | `test_each_rule_catches_its_violation` (gherkin) |
+| C-24 | Clean code review: generated tests are short, linear, free of leftovers, unused code and duplication, and locate elements as a user does; checked on the code before anything runs | A suite that passes today and nobody can maintain tomorrow | `stages/verify._clean_code` (C001 to C006) | `test_each_rule_catches_its_violation` (verifier), `test_a_test_too_long_to_read_at_once_is_rejected`, `test_generated_tests_that_break_the_clean_code_rules_are_sent_back_before_running` |
+| C-25 | Standards with a source: every rule card cites a registered document and section, and may only claim enforcement by a gate rule that exists | Rules of unknown origin, or documentation that says a control exists when it does not | `knowledge.load_knowledge`, `rules.py` | `test_bundled_cards_cite_a_source_and_only_real_gate_rules`, `test_a_card_without_a_real_source_or_a_real_rule_is_rejected` |
+| C-26 | Measured retrieval: tasks with known cards and a recall threshold, with an exit code | Agents quietly receiving the wrong rule, or none | `knowledge.evaluate`, `evals/knowledge.yaml` | `test_retrieval_quality_is_measured_and_meets_its_threshold` |
+| C-27 | Reproduction below the UI: a failed API or integration scenario is repeated from scratch with new data and judged by the independent checker; the package carries the exchange | A service defect reported on one execution, or waved away for lack of a video | `stages/bugs.reproduce_service` | `test_a_failure_below_the_ui_is_packaged_with_the_exchange_instead_of_a_video` |
 
 ## Agent guardrails
 
@@ -56,6 +62,12 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | G-21 | No guessing in the browser: when the element a step names is not on the page, the executor answers "cannot" and the scenario is blocked | A wrong click producing a misleading result | `stages/manual._parser`, `skills/manual-execution` | covered by the `element-is-not-on-the-page` evaluation case |
 | G-22 | Screenshots only where they can be read: images go to a model only when its tier is declared `vision: true`, and each call records how many were sent | Paying for images a model ignores, or sending them to one that fails on them | `context.Context.ask`, `routing.Tier` | `test_images_are_sent_only_to_a_tier_declared_as_able_to_see`, `test_the_checker_gets_the_screenshot_and_the_executor_does_not` |
 | G-23 | Secrets out of test reports: pytest runs with short tracebacks and its report is redacted before it is recorded | A failing generated test printing fixture values, including the test password, into the run | `stages/verify._run_suite` | `test_the_secret_never_reaches_a_prompt_or_the_run_directory` |
+| G-24 | Real endpoints and tables only: a service step may call only what the API contract declares and name only tables and columns the database has | Scenarios built on a guessed API or schema | `gherkin.lint` (G020), `stages/intake.py`, `stages/service.py` | `test_each_rule_catches_its_violation` (gherkin), `test_database_steps_may_only_name_tables_and_columns_that_exist`, `test_a_scenario_that_mixes_levels_or_calls_an_undeclared_endpoint_never_reaches_execution` |
+| G-25 | No model where none is needed: API and integration steps are executed by code, and every expected result is still re-judged blind by the checker from the recorded exchange | A model improvising a request; paying tokens for a mechanical step; an executor marking its own work | `stages/service.py`, `stages/check.py` | `test_api_and_integration_scenarios_are_executed_by_code_and_still_checked_blind` |
+| G-26 | Read-only view of the backend: tests and executors can count rows and nothing else; tests may not import a database or HTTP library | A test "fixing" the data it is supposed to verify | harness `conftest.py` (`Database`), `database.count_where`, static review A002 | `test_an_api_test_asserts_with_plain_asserts_and_needs_no_browser` |
+| G-27 | Mutation below the UI: the response and the row count are withheld, and every API and integration test must fail | Service tests that assert nothing about the answer | harness `conftest.py` (`ApiClient`, `Database`), `stages/verify.mutation_targets` | `test_real_tests_fail_when_the_expected_result_is_removed`, `test_tests_that_pass_without_the_expected_result_are_rejected_by_mutation` |
+| G-28 | Cards by addressee: an agent receives only the cards written for it, a card that matches nothing is not sent, and the agents called once per step receive none | An agent applying a rule meant for another job; prompt cost multiplied by every step | `knowledge.KnowledgeBase.retrieve`, `context.Context.standards` | `test_retrieval_gives_each_agent_the_cards_that_fit_its_task`, `test_the_agents_are_given_the_standards_that_fit_their_task_and_the_run_records_which` |
+| G-29 | Invalid values only on purpose: a request field mapped to a generated field takes its placeholder; only a @negative scenario may send a hand-written value | Hand-made personal data entering through the API instead of the screen | `gherkin.lint` (G012) | `test_only_a_negative_scenario_may_send_an_invalid_value_to_a_generated_field` |
 
 ## Audit and integrity
 
@@ -69,6 +81,7 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | A-06 | Metered calls: every model call is an audit event with agent, model, tokens, cost and whether the reply was accepted | Cost figures that cannot be traced to calls | `context.Context._meter` | `test_every_model_call_is_metered_and_costed_by_agent` |
 | A-07 | Rule files on record: the spec and the routing file are copied into the run, and the hashes of the spec, test data, field catalog and routing file are in the first event | Not knowing which rules a run was approved under | `run.run_pipeline` | `test_every_model_call_is_metered_and_costed_by_agent` |
 | A-08 | Skills on record: the version and hash of every skill, the skills each agent loaded and the hash of the lessons file are in the first event | Not knowing what the agents were told in a given run | `skills.SkillSet.record`, `run.run_pipeline` | `test_the_run_records_the_skills_and_the_ui_inventory_it_used` |
+| A-09 | Standards on record: the hash of the knowledge base, the number of unsigned cards, the base as used, and every retrieval with its cards and scores | Not knowing which rules an agent was given, or that they were never reviewed | `knowledge.KnowledgeBase.record`, `run.run_pipeline`, `context.Context.standards`, `stages/pr.py` | `test_the_agents_are_given_the_standards_that_fit_their_task_and_the_run_records_which` |
 
 ## Known limits
 
@@ -100,5 +113,17 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 - G-23 was found by C-19: the first mutation run made a generated test fail for the first
   time, and pytest printed the fixtures, password included, into its report. The test for
   G-07 caught it.
+- The rule cards paraphrase the standards and nobody has signed them. Section numbers and titles
+  of the ISTQB syllabi were compared with the published PDFs and the ISO clause titles with the
+  publisher's previews; the body of the ISO standards was not read. C-25 proves a card has a
+  source, not that the card is right.
+- Retrieval is lexical. A task worded with a synonym that is not in a card's keywords does not
+  find the card. C-26 was measured on tasks written together with the cards.
+- Whether a model applies a card it was given is not verified. The cards that matter are the
+  ones linked to a gate rule; the others are guidance.
+- Below the UI the executors speak JSON over HTTP without authentication, integration means
+  API plus database, and the database is SQLite. C-27 has no video because there is no screen.
+- C006 rejects every `page.locator` call, including a legitimate one by test id. That is a
+  deliberate, strict default; relax it in `stages/verify.py` if your product uses test ids.
 - The evaluation sets are small and were written with the bundled product. They show the
   mechanism; their scores say nothing about a real model until it is run on them.

@@ -1,0 +1,26 @@
+{
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/customers",
+      "fields": {
+        "name": "customer_name",
+        "email": "customer_email",
+        "phone": "customer_phone"
+      }
+    }
+  ],
+  "tables": {
+    "customers": [
+      "id",
+      "name",
+      "email",
+      "phone"
+    ],
+    "email_outbox": [
+      "id",
+      "recipient",
+      "subject"
+    ]
+  }
+}

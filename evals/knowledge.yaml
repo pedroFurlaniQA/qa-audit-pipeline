@@ -1,0 +1,67 @@
+# Evaluation set of the knowledge base: tasks whose right rule cards are known.
+# Owned by the QA engineer. `python -m qa_audit knowledge eval` retrieves k cards for each task,
+# as the agent would get them, and reports the share of expected cards that were found.
+# Add a case whenever a new card is written, and whenever an agent was given the wrong rule.
+threshold: 0.9
+k: 3
+cases:
+  - id: threshold-requirement
+    agent: test-designer
+    query: Shipping cost follows the free-shipping threshold. An order subtotal below 100.00 pays flat shipping. risk high boundary technique
+    expect: [KB-CTFL-BOUNDARY]
+  - id: wrong-password
+    agent: test-designer
+    query: With a wrong password the user stays on the login page and sees an error message. negative technique
+    expect: [KB-CTFL-ERROR-GUESSING]
+  - id: which-level
+    agent: test-designer
+    query: Client systems can register a customer through the API. api test level integration test level
+    expect: [KB-CTFL-LEVELS]
+  - id: how-much-through-the-ui
+    agent: test-designer
+    query: how many ui tests and how many api tests, end to end is slow
+    expect: [KB-CTFL-PYRAMID]
+  - id: high-risk-depth
+    agent: test-designer
+    query: the requirement is high risk, how thoroughly must it be tested
+    expect: [KB-CTFL-RISK]
+  - id: combinations
+    agent: test-designer
+    query: the discount depends on a combination of conditions, member and coupon
+    expect: [KB-CTFL-DECISION-TABLE]
+  - id: status-workflow
+    agent: test-designer
+    query: an order moves from one status to the next, the same action behaves differently in each state
+    expect: [KB-CTFL-STATE-TRANSITION]
+  - id: password-in-a-step
+    agent: test-designer
+    query: the step needs the password of the test account, a secret credential
+    expect: [KB-25010-SECURITY]
+  - id: value-for-a-field
+    agent: test-designer
+    query: which test data to type into the email field, generated placeholder or personal data
+    expect: [KB-29119-TEST-DATA]
+  - id: failed-test-report
+    agent: bug-analyst
+    query: defect report for a failed ui test, expected and actual result, steps to reproduce, evidence, severity, classification
+    expect: [KB-CTFL-DEFECT-REPORT, KB-29119-INCIDENT]
+  - id: api-test-code
+    agent: automation-engineer
+    query: automated api test code, api contract, request, response status, stored data
+    expect: [KB-TAE-API]
+  - id: ui-locators
+    agent: automation-engineer
+    query: automated ui test code, locators, css selector or role, waits
+    expect: [KB-PW-LOCATORS]
+  - id: long-test-with-branches
+    agent: automation-engineer
+    query: the test is long and has an if branch and a loop
+    expect: [KB-CC-SMALL, KB-CC-ONE-CONCEPT]
+  - id: leftovers
+    agent: automation-engineer
+    query: unused import, unused fixture and a print left for debugging
+    expect: [KB-CC-DEAD-CODE]
+  - id: flaky-order-dependent
+    agent: automation-engineer
+    query: tests depend on each other and are flaky, shared state, sleep
+    expect: [KB-CC-FIRST]

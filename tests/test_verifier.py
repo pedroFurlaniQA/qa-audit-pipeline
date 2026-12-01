@@ -41,6 +41,13 @@ def test_a_well_formed_test_has_no_findings():
     ("A005", '    expect(page).to_have_url(re.compile("account"))\n', ""),
     ("A007", 'f"{base_url}/login.html"', '"http://localhost:8000/login.html"'),
     ("A008", 'data["standard_password"]', '"demo-password"'),
+    # clean code: the generated test is held to what a reviewer would ask of a person
+    ("C002", "    expect(page)", "    if base_url:\n        page.reload()\n    expect(page)"),
+    ("C002", "    expect(page)", "    try:\n        page.reload()\n    except Exception:\n        pass\n    expect(page)"),
+    ("C003", "    expect(page)", "    print(page.url)\n    expect(page)"),
+    ("C004", "(page, base_url, data)", "(page, base_url, data, fake)"),  # a fixture nobody uses
+    ("C004", "import pytest\n", "import pytest\nimport re as regex\n"),  # an import nobody uses
+    ("C006", 'page.get_by_label("Password", exact=True)', 'page.locator("#password")'),  # page structure
 ])
 def test_each_rule_catches_its_violation(rule, old, new):
     assert old in GOOD
@@ -51,7 +58,32 @@ def test_tests_must_match_the_approved_scenarios_exactly():
     assert "A006" in rules(GOOD, approved=("TC-001", "TC-002"))  # an approved scenario has no test
     assert "A006" in rules(GOOD, approved=())  # a test for a scenario the gate did not approve
     twice = GOOD + GOOD.split("\n\n\n", 1)[1].replace("test_tc_001_login", "test_tc_001_again")
-    assert "A006" in rules(twice)
+    assert {"A006", "C005"} <= rules(twice)  # the same test case twice, and the same body twice
+
+
+def test_a_test_too_long_to_read_at_once_is_rejected():
+    long = GOOD.replace("    expect(page)", "    page.reload()\n" * 30 + "    expect(page)")
+    assert rules(long) == {"C001"}
+
+
+SERVICE = '''import pytest
+
+
+@pytest.mark.tc("TC-010")
+@pytest.mark.req("REQ-005")
+def test_tc_010_a_registered_customer_is_stored(api, db, fake):
+    api.set_field("email", fake["customer_email"])
+    api.send("POST", "/api/customers")
+    assert api.status == 201
+    assert db.count("customers", "email", fake["customer_email"]) == 1
+'''
+
+
+def test_an_api_test_asserts_with_plain_asserts_and_needs_no_browser():
+    assert static_findings(SERVICE, ["TC-010"], ["demo-password"]) == []
+    no_assert = "\n".join(line for line in SERVICE.splitlines() if "assert" not in line)
+    assert "A005" in rules(no_assert, approved=("TC-010",))
+    assert "A002" in rules(SERVICE.replace("import pytest\n", "import pytest\nimport sqlite3\n"), approved=("TC-010",))
 
 
 def test_junit_outcomes_treat_skipped_as_not_passed():
@@ -87,3 +119,9 @@ def test_mutation_targets_are_the_fixed_texts_a_scenario_expects_to_see(skills):
         {"kind": "then", "text": 'the user should see "{{fake.customer_name}}"'},  # nothing fixed to remove
     ]}
     assert mutation_targets(skills.vocabulary, scenario) == ["Account created for", "Cart: 1 item"]
+    service = {"steps": [
+        {"kind": "when", "text": 'the client sends a "POST" request to "/api/customers"'},
+        {"kind": "then", "text": 'the response status should be "201"'},
+        {"kind": "then", "text": 'the "customers" table should have "1" rows where "email" is "{{fake.customer_email}}"'},
+    ]}  # below the UI the response and the row count are withheld, so every expectation is a target
+    assert mutation_targets(skills.vocabulary, service) == ["the response status", "the rows of customers"]

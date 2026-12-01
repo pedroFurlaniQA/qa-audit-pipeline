@@ -23,6 +23,11 @@ ALLOWED_IMPORTS = {"re", "pytest", "playwright.sync_api"}
 FORBIDDEN_CALLS = {"eval", "exec", "open", "__import__", "getattr", "sleep", "wait_for_timeout", "pause",
                    "skip", "xfail", "skipif", "importorskip"}
 TEST_NAME = re.compile(r"^test_tc_(\d{3})_\w+$")
+# Clean code review of the generated tests (rules C001 to C006)
+MAX_TEST_STATEMENTS = 30
+BRANCHING = (ast.If, ast.For, ast.While, ast.Try, ast.IfExp, ast.Match)
+DEBUG_LEFTOVERS = {"print", "breakpoint", "pdb", "set_trace", "pprint"}
+STRUCTURAL_LOCATORS = {"locator", "query_selector", "query_selector_all", "wait_for_selector", "eval_on_selector"}
 
 
 def _call_name(node: ast.Call) -> str:
@@ -84,8 +89,9 @@ def static_findings(source: str, approved: list[str], secret_values: list[str]) 
         if not _marks(function, "req"):
             add("A004", function.name, 'must carry @pytest.mark.req("REQ-NNN") for traceability')
         calls = [_call_name(node) for node in ast.walk(function) if isinstance(node, ast.Call)]
-        if "expect" not in calls:
-            add("A005", function.name, "has no expect(...) assertion, so it can never fail")
+        if "expect" not in calls and not any(isinstance(node, ast.Assert) for node in ast.walk(function)):
+            add("A005", function.name, "has no expect(...) or assert, so it can never fail")
+    _clean_code(tree, tests, add)
     for tc in sorted(set(approved) - set(automated)):
         add("A006", "-", f"{tc} was approved for automation but has no test")
     for tc in sorted(tc for tc in set(automated) if tc not in approved or automated.count(tc) > 1):
@@ -95,6 +101,41 @@ def static_findings(source: str, approved: list[str], secret_values: list[str]) 
         if finding not in unique:
             unique.append(finding)
     return unique
+
+
+def _clean_code(tree: ast.Module, tests: list[ast.FunctionDef], add) -> None:
+    """Rules C001 to C006: generated test code is held to the standard a reviewer would hold a person to.
+    A test must read as its scenario does: short, linear, without leftovers, duplication or page structure."""
+    used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                if bound not in used:
+                    add("C004", "-", f"{bound!r} is imported and never used; remove the import")
+        name = _call_name(node) if isinstance(node, ast.Call) else getattr(node, "id", "")
+        if name in DEBUG_LEFTOVERS:
+            add("C003", "-", f"{name!r} is a debugging leftover; a test reports through its assertions")
+        if isinstance(node, ast.Call) and name in STRUCTURAL_LOCATORS:
+            add("C006", "-", f"{name}(...) finds an element by the structure of the page; use get_by_role, "
+                             "get_by_label or get_by_text, which find it the way a user does")
+    bodies: dict[str, str] = {}
+    for function in tests:
+        statements = sum(isinstance(node, ast.stmt) for node in ast.walk(function)) - 1
+        if statements > MAX_TEST_STATEMENTS:
+            add("C001", function.name, f"has {statements} statements; the limit is {MAX_TEST_STATEMENTS}. "
+                                       "A test that long is doing the work of more than one scenario")
+        if any(isinstance(node, BRANCHING) for node in ast.walk(function)):
+            add("C002", function.name, "has a branch, a loop or exception handling; a test follows its scenario "
+                                       "step by step, and a test that decides at run time can hide a failure")
+        names = {node.id for node in ast.walk(function) if isinstance(node, ast.Name)}
+        for argument in function.args.args:
+            if argument.arg not in names:
+                add("C004", function.name, f"asks for the fixture {argument.arg!r} and never uses it")
+        body = "\n".join(ast.dump(statement) for statement in function.body)
+        if body in bodies:
+            add("C005", function.name, f"has exactly the same body as {bodies[body]}; two tests must not check the same thing")
+        bodies.setdefault(body, function.name)
 
 
 def junit_outcomes(xml_text: str) -> dict[str, bool]:
@@ -107,10 +148,15 @@ def junit_outcomes(xml_text: str) -> dict[str, bool]:
 
 def mutation_targets(vocabulary, scenario: dict) -> list[str]:
     """The texts a scenario expects to see, as fixed strings that can be removed from the page.
-    For an expectation with a generated value, the fixed part around the placeholder is used."""
+    For an expectation with a generated value, the fixed part around the placeholder is used.
+    Below the UI there is no page: the response (or the row count) itself is withheld, so every
+    expected result of an API or integration scenario is a target."""
     targets = []
     for step in scenario["steps"]:
         matched = vocabulary.match(step["text"])
+        if step["kind"] == "then" and matched and matched[0].id in ("api_status", "api_body", "db_rows"):
+            targets.append({"api_status": "the response status", "api_body": f'the response field {matched[1].get("field")}',
+                            "db_rows": f'the rows of {matched[1].get("table")}'}[matched[0].id])
         if step["kind"] == "then" and matched and matched[0].id == "see":
             fixed = max((part.strip() for part in PLACEHOLDER.sub("\n", matched[1]["expected"]).split("\n")), key=len)
             if len(fixed) >= 3:
@@ -139,7 +185,7 @@ def _mutation_check(ctx: Context, state: dict, folder: str, round_: int, approve
             if outcomes.get(name, False):
                 survived.append(name)
                 findings.append({"rule": "A011", "test": name,
-                                 "message": f"still passes when the expected result {targets} is removed from the page: "
+                                 "message": f"still passes when the expected result {targets} is taken away: "
                                             "its assertions do not check what the scenario expects"})
     return {"mutated": len(mutants), "killed": len(mutants) - len(survived), "survived": survived,
             "not_mutated": not_mutated, "targets": mutants, "findings": findings}
@@ -150,6 +196,7 @@ def _run_suite(ctx: Context, folder: str, report: str, extra_env: dict[str, str]
     target = ctx.store.reserve(ACTOR, report)
     env = os.environ | (extra_env or {}) | {"SUT_BASE_URL": ctx.base_url, "QA_TESTDATA": str(ctx.spec.testdata_path),
                         "QA_FIELDS": str(ctx.spec.catalog.path), "QA_RUN_TAG": ctx.tag,
+                        "QA_DATABASE": str(ctx.spec.database or ""),
                         "PYTHONDONTWRITEBYTECODE": "1", "HEADED": "0" if ctx.settings.headless else "1"}
     directory = ctx.store.path(folder)
     command = [sys.executable, "-m", "pytest", str(directory), "-c", str(directory / "pytest.ini"),

@@ -15,6 +15,7 @@ import yaml
 from .agents import AGENTS
 
 DEFAULT_SKILLS_DIR = Path(__file__).resolve().parents[2] / "skills"
+LEVELS = ("ui", "api", "integration")  # test levels a scenario can be written at
 _SLOT = re.compile(r'"<(\w+)>"')
 
 
@@ -29,6 +30,7 @@ class StepPattern:
     sentence: str
     automation: str
     regex: re.Pattern
+    levels: tuple[str, ...] = ("ui",)  # the test levels the sentence may be used at
 
 
 class Vocabulary:
@@ -44,9 +46,9 @@ class Vocabulary:
         return None
 
     def table(self) -> str:
-        rows = ["| Step | Sentence | In an automated test |", "|---|---|---|"]
-        rows += [f'| {"Given / When" if p.role == "action" else "Then"} | `{p.sentence}` | `{p.automation}` |'
-                 for p in self.patterns]
+        rows = ["| Level | Step | Sentence | In an automated test |", "|---|---|---|---|"]
+        rows += [f'| {", ".join(p.levels)} | {"Given / When" if p.role == "action" else "Then"} | `{p.sentence}` '
+                 f'| `{p.automation}` |' for p in self.patterns]
         return "\n".join(rows)
 
 
@@ -60,6 +62,9 @@ def load_vocabulary(path: Path) -> Vocabulary:
             raise SkillError(f"{path}: every step needs id, role, sentence and automation ({exc})") from exc
         if role not in ("action", "assertion"):
             raise SkillError(f"{path}: {identifier} has role {role!r}; use action or assertion")
+        levels = tuple(step.get("levels") or ("ui",))
+        if not set(levels) <= set(LEVELS):
+            raise SkillError(f"{path}: {identifier} has levels {list(levels)}; use {LEVELS}")
         if not _SLOT.search(sentence):
             raise SkillError(f'{path}: {identifier} has no quoted value such as "<name>" in its sentence')
         regex, position = "", 0
@@ -68,7 +73,7 @@ def load_vocabulary(path: Path) -> Vocabulary:
             regex += re.escape(sentence[position:slot.start()]) + f'"(?P<{slot.group(1)}>{quantifier})"'
             position = slot.end()
         patterns.append(StepPattern(identifier, role, sentence, automation,
-                                    re.compile(regex + re.escape(sentence[position:]))))
+                                    re.compile(regex + re.escape(sentence[position:])), levels))
     if not patterns:
         raise SkillError(f"{path}: the vocabulary has no steps")
     return Vocabulary(patterns)

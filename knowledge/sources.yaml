@@ -1,0 +1,66 @@
+# The documents the rule cards in knowledge/rules/ are based on. Owned by the QA engineer.
+#
+# The cards are short rules written for this project, in its own words, each pointing at the
+# section it comes from. They are not the text of these documents and do not replace them: the
+# standards are copyrighted, and the ISO ones are sold. To let the agents read the documents
+# themselves, put your licensed copies in knowledge/local/ (never committed); see the README.
+#
+# `checked` says how far each reference was verified when the cards were written. A card is
+# only as good as its last review: open the section, compare, and sign the card (reviewed_by).
+sources:
+  ISTQB-CTFL:
+    title: ISTQB Certified Tester Foundation Level Syllabus
+    edition: v4.0.1 (2024-09-15)
+    publisher: International Software Testing Qualifications Board
+    url: https://www.istqb.org/wp-content/uploads/2024/11/ISTQB_CTFL_Syllabus_v4.0.1.pdf
+    access: free download
+    checked: section numbers and titles compared with the published PDF on 2026-12-01
+  ISTQB-TAE:
+    title: ISTQB Certified Tester Advanced Level Test Automation Engineering Syllabus
+    edition: v2.0 (2024-05-03)
+    publisher: International Software Testing Qualifications Board
+    url: https://www.istqb.org/wp-content/uploads/2024/11/ISTQB_CTAL-TAE_Syllabus_v2.0.pdf
+    access: free download
+    checked: section numbers and titles compared with the published PDF on 2026-12-01
+  ISO-29119-2:
+    title: "ISO/IEC/IEEE 29119-2:2021 Software and systems engineering - Software testing - Part 2: Test processes"
+    edition: 2nd edition (2021)
+    publisher: ISO / IEC / IEEE
+    url: https://www.iso.org (search the catalogue by number)
+    access: paid standard
+    checked: clause numbers and titles compared with the publisher's preview (contents and foreword) on 2026-12-01; the body of the standard was not read
+  ISO-29119-3:
+    title: "ISO/IEC/IEEE 29119-3:2021 Software and systems engineering - Software testing - Part 3: Test documentation"
+    edition: 2nd edition (2021)
+    publisher: ISO / IEC / IEEE
+    url: https://www.iso.org (search the catalogue by number)
+    access: paid standard
+    checked: clause titles compared with the publisher's preview on 2026-12-01; the numbers of clauses 8.7 to 8.11 were read from a damaged contents page and need confirming; the body was not read
+  ISO-29119-4:
+    title: "ISO/IEC/IEEE 29119-4:2021 Software and systems engineering - Software testing - Part 4: Test techniques"
+    edition: 2nd edition (2021)
+    publisher: ISO / IEC / IEEE
+    url: https://www.iso.org (search the catalogue by number)
+    access: paid standard
+    checked: clause numbers and titles compared with the publisher's preview on 2026-12-01; the body was not read
+  ISO-25010:
+    title: "ISO/IEC 25010:2023 Systems and software engineering - Systems and software Quality Requirements and Evaluation (SQuaRE) - Product quality model"
+    edition: 2nd edition (2023)
+    publisher: ISO / IEC
+    url: https://www.iso.org (search the catalogue by number)
+    access: paid standard
+    checked: title, edition and the names of the quality characteristics compared with the publisher's preview and foreword on 2026-12-01; sub-characteristics were not verified, so the cards cite characteristics only
+  CLEAN-CODE:
+    title: "Clean Code: A Handbook of Agile Software Craftsmanship"
+    edition: Robert C. Martin, Prentice Hall, 2008
+    publisher: Prentice Hall
+    url: ""
+    access: book
+    checked: chapter numbers written from memory of the book; not compared with a copy
+  PLAYWRIGHT-DOCS:
+    title: Playwright documentation - Best Practices
+    edition: online
+    publisher: Microsoft
+    url: https://playwright.dev/docs/best-practices
+    access: free online
+    checked: not compared with the page when the cards were written

@@ -1,0 +1,160 @@
+# Rule cards for the code the automation-engineer writes: clean code applied to tests.
+rules:
+  - id: KB-CC-NAMES
+    source: CLEAN-CODE
+    section: "Chapter 2, Meaningful Names"
+    topic: Names that say what the test checks
+    agents: [automation-engineer]
+    keywords: [name, naming, test name, intention revealing, readable, function name]
+    when: Naming a test function.
+    rule: >-
+      A name tells the reader why the thing exists and what it does, without a comment. A
+      failing test is read by its name first.
+    how: >-
+      Name each test test_tc_NNN_<the scenario name in snake case>: the report then says which
+      test case failed and what behaviour it describes.
+    enforced_by: [A004]
+
+  - id: KB-CC-SMALL
+    source: CLEAN-CODE
+    section: "Chapter 3, Functions"
+    topic: Small functions that do one thing
+    agents: [automation-engineer]
+    keywords: [small, short, long test, one thing, function length, statements, split]
+    when: A test is growing.
+    rule: >-
+      A function does one thing and is short enough to be read at once. A long test is several
+      tests in one, and when it fails nobody knows which behaviour broke.
+    how: >-
+      One test per scenario, one statement per step. If a scenario needs more than 30
+      statements, the scenario is too big: it is split at the design stage, not hidden in code.
+    enforced_by: [C001, A006]
+
+  - id: KB-CC-ONE-CONCEPT
+    source: CLEAN-CODE
+    section: "Chapter 9, Unit Tests"
+    topic: One concept per test, no logic in tests
+    agents: [automation-engineer]
+    keywords: [single concept, branch, if, loop, try, except, conditional, logic in test, linear]
+    when: Tempted to make a test handle more than one situation.
+    rule: >-
+      A test checks one concept and follows one path. A test with a branch or a loop has more
+      than one way to pass, and a test that catches exceptions can hide the failure it exists
+      to report.
+    how: >-
+      No if, for, while or try in a test. If two situations need checking, they are two
+      scenarios and two tests.
+    enforced_by: [C002]
+
+  - id: KB-CC-FIRST
+    source: CLEAN-CODE
+    section: "Chapter 9, Unit Tests"
+    topic: Fast, independent, repeatable, self-validating tests
+    agents: [automation-engineer]
+    keywords: [independent, repeatable, isolated, order, shared state, sleep, flaky, self validating, assert, own data]
+    when: Writing any automated test.
+    rule: >-
+      Tests are fast, do not depend on each other, give the same result every time and decide
+      pass or fail by themselves. A test that needs another test to run first, or a person to
+      read its output, is not finished.
+    how: >-
+      Each test gets its own browser context or API client and its own generated data through
+      the fixtures; nothing is shared between tests. Wait with the framework's assertions,
+      never with a pause. The suite must pass on consecutive runs to be accepted.
+    enforced_by: [A003, A005, A010]
+
+  - id: KB-CC-DUPLICATION
+    source: CLEAN-CODE
+    section: "Chapter 17, Smells and Heuristics"
+    topic: No duplication
+    agents: [automation-engineer]
+    keywords: [duplication, duplicate, copy paste, same test twice, dry, repeated]
+    when: Two tests look the same.
+    rule: >-
+      Every piece of knowledge has one place. Two tests with the same body check the same thing
+      twice, cost twice to maintain and add no coverage.
+    how: >-
+      No two tests have identical bodies. Shared plumbing (opening a browser, calling the API,
+      reading the database) lives in the harness fixtures, which the tests use and never copy.
+    enforced_by: [C005, A002]
+
+  - id: KB-CC-DEAD-CODE
+    source: CLEAN-CODE
+    section: "Chapter 17, Smells and Heuristics"
+    topic: No dead code and no leftovers
+    agents: [automation-engineer]
+    keywords: [dead code, unused import, unused fixture, unused variable, print, debug, breakpoint, commented out]
+    when: Finishing a test file.
+    rule: >-
+      Code that is never used, and debugging aids left behind, make the reader ask what they
+      are for. Remove them.
+    how: >-
+      Import only what the file uses, ask only for the fixtures the test uses, and leave no
+      print, breakpoint or debugger call.
+    enforced_by: [C003, C004]
+
+  - id: KB-TAE-LAYERS
+    source: ISTQB-TAE
+    section: "3.1.3"
+    topic: Layering of test automation frameworks
+    agents: [automation-engineer]
+    keywords: [layer, framework, harness, fixture, core library, test script, architecture, plumbing]
+    when: Deciding what belongs in a test and what belongs in the framework.
+    rule: >-
+      A test automation framework is layered: test scripts on top, the logic that talks to the
+      system under test below them, core libraries at the bottom. Test scripts say what is
+      checked; they do not contain how the system is reached.
+    how: >-
+      Tests use the harness fixtures (page, api, db, data, fake, base_url) and import nothing
+      else. The harness is owned by the pipeline and an agent cannot write it.
+    enforced_by: [A002, A007]
+
+  - id: KB-TAE-MAINTAINABILITY
+    source: ISTQB-TAE
+    section: "4.3.1"
+    topic: Maintainability of the test automation solution
+    agents: [automation-engineer]
+    keywords: [maintainability, brittle, selector, locator, change in ui, hardcoded, environment, url]
+    when: Choosing how a test finds things and where its settings come from.
+    rule: >-
+      Automated tests survive change when they depend on what the product promises (labels,
+      roles, contracts) and not on how it happens to be built, and when anything that differs
+      between environments comes from configuration.
+    how: >-
+      No hardcoded URL: build addresses from base_url. No structural selector: locate by role,
+      label or text. No environment-specific value in the code.
+    enforced_by: [A007, C006]
+
+  - id: KB-TAE-API
+    source: ISTQB-TAE
+    section: "5.1.3"
+    topic: Test automation for an API
+    agents: [automation-engineer]
+    keywords: [api, contract, endpoint, status code, response, request, http, service, integration, database]
+    when: Automating a scenario below the UI.
+    rule: >-
+      An API test checks the contract: the request a client may send and the answer it is
+      promised, including the answer to a wrong request. It does not go through the UI and
+      does not depend on it.
+    how: >-
+      Use the api fixture: set the request fields, send, then assert the status and the
+      response fields the scenario names. For an integration scenario, assert what was stored
+      with the db fixture, which is read-only. Never open a page in such a test.
+    enforced_by: [A005, A011]
+
+  - id: KB-PW-LOCATORS
+    source: PLAYWRIGHT-DOCS
+    section: Best Practices
+    topic: User-facing locators and web-first assertions
+    agents: [automation-engineer]
+    keywords: [locator, get_by_role, get_by_label, get_by_text, css, xpath, selector, expect, auto wait, visible]
+    when: Locating an element or asserting on a page.
+    rule: >-
+      Find elements the way a user does (by role, label or text), and assert with expectations
+      that wait for the condition, so a test neither breaks on a markup change nor races the
+      page.
+    how: >-
+      page.get_by_role(..., exact=True), page.get_by_label(..., exact=True) and
+      page.get_by_text(...) with expect(...). No page.locator with CSS or XPath, no manual
+      waits.
+    enforced_by: [C006, A003]

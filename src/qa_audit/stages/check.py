@@ -22,8 +22,9 @@ def _parse(raw: str) -> dict:
 def check_execution(ctx: Context, execution: dict) -> dict:
     tc = execution["tc"]
     executed = [step for step in execution["steps"] if step["status"] != "skipped"]
-    missing = [name for step in executed for name in (step.get("snapshot"), step.get("screenshot"))
-               if not name or not ctx.store.path(name).exists()]
+    wanted = ("snapshot", "screenshot") if execution.get("level", "ui") == "ui" else ("snapshot",)
+    missing = [step.get(kind) for step in executed for kind in wanted
+               if not step.get(kind) or not ctx.store.path(step[kind]).exists()]
     judgements: list[dict] = []
     for step in executed:
         if step["kind"] != "then" or step["status"] not in ("passed", "failed") or step.get("snapshot") in missing:
@@ -31,7 +32,8 @@ def check_execution(ctx: Context, execution: dict) -> dict:
         payload = {"step": f'{step["keyword"]} {step.get("resolved", step["text"])}',
                    "evidence": ctx.store.read(step["snapshot"])}
         try:
-            judgement = ctx.ask(ACTOR, payload, _parse, images=[ctx.store.path(step["screenshot"])])
+            images = [ctx.store.path(step["screenshot"])] if step.get("screenshot") else []
+            judgement = ctx.ask(ACTOR, payload, _parse, images=images)
         except StageBlocked as exc:
             judgement = {"passed": None, "reason": exc.reason}
         executor_passed = step["status"] == "passed"

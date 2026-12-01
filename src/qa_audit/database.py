@@ -49,3 +49,17 @@ def find_tagged(db_path: Path, tag: str) -> dict[str, int]:
             if count:
                 found[table] = count
     return found
+
+
+def schema(db_path: Path) -> dict[str, list[str]]:
+    """Every table and its columns: what an integration scenario may name."""
+    with closing(_read_only(db_path)) as db:
+        return {table: [row[1] for row in db.execute(f'PRAGMA table_info("{table}")')] for table in _tables(db)}
+
+
+def count_where(db_path: Path, table: str, column: str, value: str) -> int:
+    """Rows of a table whose column equals a value, through a read-only connection."""
+    if not _IDENTIFIER.match(table) or not _IDENTIFIER.match(column):
+        raise ValueError(f"invalid table or column name: {table!r}, {column!r}")
+    with closing(_read_only(db_path)) as db:
+        return db.execute(f'SELECT COUNT(*) FROM "{table}" WHERE CAST("{column}" AS TEXT) = ?', (value,)).fetchone()[0]

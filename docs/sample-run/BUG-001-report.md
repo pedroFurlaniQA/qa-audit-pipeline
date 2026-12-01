@@ -1,15 +1,16 @@
 # BUG-001: bug candidate, awaiting QA triage
 
 **This is not a ticket yet.** A scenario failed and the failure was confirmed from the evidence. Whether it is
-a bug is your decision. Watch the video, compare expected and actual, then confirm or reject below.
+a bug is your decision. Look at the reproduction, compare expected and actual, then confirm or reject below.
 
 | | |
 |---|---|
 | Scenario | TC-005: An order of exactly the threshold ships free |
+| Test level | ui |
 | Requirement | REQ-003: Shipping cost follows the free-shipping threshold (risk high) |
 | Suggested severity | High, from the risk of the requirement |
 | Reproduction | REPRODUCED |
-| Run | 20261201-115140-f28f |
+| Run | 20261201-135241-1c05 |
 
 ## 1. Watch
 
@@ -47,7 +48,7 @@ The step that failed: `Then the user should see "Shipping: free"`
 What the page showed in the reproduction:
 
 ```
-URL: http://127.0.0.1:62626/shipping.html
+URL: http://127.0.0.1:58323/shipping.html
 Title: Shipping calculator - Tessera Store
 Page text:
 Shipping calculator
@@ -63,10 +64,10 @@ Shipping: $9.90
 
 ## 5. Reproduction
 
-**Reproduced** in a clean browser session with new test data.
+**Reproduced** from scratch with new test data.
 
 1. Given the user is on the "shipping" page  
-   `navigated to http://127.0.0.1:62626/shipping.html`
+   `navigated to http://127.0.0.1:58323/shipping.html`
 2. When the user types "100.00" into the "Order subtotal" field  
    `typed into ref 1`
 3. And the user clicks the "Calculate shipping" button  
@@ -103,11 +104,11 @@ Following the scenario for AC-003-2, the expected result did not appear: "Shippi
 Confirm it is a bug (this creates the ticket):
 
 ```
-python -m qa_audit triage runs/20261201-115140-f28f BUG-001 --confirm --qa "Your Name"
+python -m qa_audit triage runs/20261201-135241-1c05 BUG-001 --confirm --qa "Your Name"
 ```
 
 Reject it, saying why (`not-a-bug`, `test-error`, `requirement-unclear`, `environment` or `duplicate`):
 
 ```
-python -m qa_audit triage runs/20261201-115140-f28f BUG-001 --reject --reason test-error --qa "Your Name" --comment "..."
+python -m qa_audit triage runs/20261201-135241-1c05 BUG-001 --reject --reason test-error --qa "Your Name" --comment "..."
 ```

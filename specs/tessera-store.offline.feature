@@ -53,3 +53,31 @@ Feature: Tessera Store
     When the user types "100.01" into the "Order subtotal" field
     And the user clicks the "Calculate shipping" button
     Then the user should see "Shipping: free"
+
+  @TC-008 @REQ-005 @AC-005-1 @api
+  Scenario: The API registers a customer
+    When the client sets the request field "name" to "{{fake.customer_name}}"
+    And the client sets the request field "email" to "{{fake.customer_email}}"
+    And the client sets the request field "phone" to "{{fake.customer_phone}}"
+    And the client sends a "POST" request to "/api/customers"
+    Then the response status should be "201"
+    And the response field "name" should be "{{fake.customer_name}}"
+
+  @TC-009 @REQ-005 @AC-005-2 @api @negative
+  Scenario: The API rejects a customer without a phone
+    When the client sets the request field "name" to "{{fake.customer_name}}"
+    And the client sets the request field "email" to "{{fake.customer_email}}"
+    And the client sets the request field "phone" to ""
+    And the client sends a "POST" request to "/api/customers"
+    Then the response status should be "400"
+    And the response field "error" should be "Name, a valid email and phone are required"
+
+  @TC-010 @REQ-005 @AC-005-3 @integration
+  Scenario: A customer registered through the API is stored and welcomed
+    When the client sets the request field "name" to "{{fake.customer_name}}"
+    And the client sets the request field "email" to "{{fake.customer_email}}"
+    And the client sets the request field "phone" to "{{fake.customer_phone}}"
+    And the client sends a "POST" request to "/api/customers"
+    Then the response status should be "201"
+    And the "customers" table should have "1" rows where "email" is "{{fake.customer_email}}"
+    And the "email_outbox" table should have "1" rows where "recipient" is "{{fake.customer_email}}"

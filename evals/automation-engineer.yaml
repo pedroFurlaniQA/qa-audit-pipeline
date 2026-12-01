@@ -1,5 +1,5 @@
 # Evaluation set of the automation engineer: recorded scenarios, and the bar the code has to clear.
-# A case passes when the generated file has no finding in the static review (rules A001 to A008):
+# A case passes when the generated file has no finding in the static review (rules A001 to A008 and the clean code rules C001 to C006):
 # allowed imports only, one named and marked test per scenario, an assertion in each, no secrets.
 threshold: 0.9
 secrets: [demo-password]
@@ -24,3 +24,22 @@ cases:
           - {keyword: When, kind: when, text: 'the user types "{{fake.customer_email}}" into the "Email" field', action: {action: type, text: "{{fake.customer_email}}", target: {kind: "input:email", name: Email}}}
           - {keyword: And, kind: when, text: 'the user clicks the "Create account" button', action: {action: click, target: {kind: button, name: Create account}}}
           - {keyword: Then, kind: then, text: 'the user should see "Account created for {{fake.customer_name}}"', action: null}
+  - id: api-and-integration
+    scenarios:
+      - tc: TC-008
+        name: The API registers a customer
+        level: api
+        requirement: REQ-005
+        steps:
+          - {keyword: When, kind: when, text: 'the client sets the request field "name" to "{{fake.customer_name}}"', action: {action: set_field, field: name, text: "{{fake.customer_name}}"}}
+          - {keyword: And, kind: when, text: 'the client sends a "POST" request to "/api/customers"', action: {action: request, method: POST, path: /api/customers}}
+          - {keyword: Then, kind: then, text: 'the response status should be "201"', action: null}
+          - {keyword: And, kind: then, text: 'the response field "name" should be "{{fake.customer_name}}"', action: null}
+      - tc: TC-010
+        name: A customer registered through the API is stored
+        level: integration
+        requirement: REQ-005
+        steps:
+          - {keyword: When, kind: when, text: 'the client sets the request field "email" to "{{fake.customer_email}}"', action: {action: set_field, field: email, text: "{{fake.customer_email}}"}}
+          - {keyword: And, kind: when, text: 'the client sends a "POST" request to "/api/customers"', action: {action: request, method: POST, path: /api/customers}}
+          - {keyword: Then, kind: then, text: 'the "customers" table should have "1" rows where "email" is "{{fake.customer_email}}"', action: null}

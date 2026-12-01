@@ -7,7 +7,7 @@ from playwright.sync_api import expect
 
 @pytest.mark.tc("TC-001")
 @pytest.mark.req("REQ-001")
-def test_tc_001_registered_user_logs_in_with_valid_credentials(page, base_url, data, fake):
+def test_tc_001_registered_user_logs_in_with_valid_credentials(page, base_url, data):
     # Given the user is on the "login" page
     page.goto(f"{base_url}/login.html")
     # When the user types "{{standard_username}}" into the "Username" field
@@ -24,7 +24,7 @@ def test_tc_001_registered_user_logs_in_with_valid_credentials(page, base_url, d
 
 @pytest.mark.tc("TC-002")
 @pytest.mark.req("REQ-001")
-def test_tc_002_login_is_rejected_for_a_wrong_password(page, base_url, data, fake):
+def test_tc_002_login_is_rejected_for_a_wrong_password(page, base_url, data):
     # Given the user is on the "login" page
     page.goto(f"{base_url}/login.html")
     # When the user types "{{standard_username}}" into the "Username" field
@@ -41,7 +41,7 @@ def test_tc_002_login_is_rejected_for_a_wrong_password(page, base_url, data, fak
 
 @pytest.mark.tc("TC-003")
 @pytest.mark.req("REQ-002")
-def test_tc_003_adding_a_product_updates_the_cart(page, base_url, data, fake):
+def test_tc_003_adding_a_product_updates_the_cart(page, base_url):
     # Given the user is on the "products" page
     page.goto(f"{base_url}/products.html")
     # When the user clicks the "Add Mechanical keyboard to cart" button
@@ -52,7 +52,7 @@ def test_tc_003_adding_a_product_updates_the_cart(page, base_url, data, fake):
 
 @pytest.mark.tc("TC-004")
 @pytest.mark.req("REQ-003")
-def test_tc_004_an_order_just_below_the_threshold_pays_flat_shipping(page, base_url, data, fake):
+def test_tc_004_an_order_just_below_the_threshold_pays_flat_shipping(page, base_url):
     # Given the user is on the "shipping" page
     page.goto(f"{base_url}/shipping.html")
     # When the user types "99.99" into the "Order subtotal" field
@@ -65,7 +65,7 @@ def test_tc_004_an_order_just_below_the_threshold_pays_flat_shipping(page, base_
 
 @pytest.mark.tc("TC-006")
 @pytest.mark.req("REQ-004")
-def test_tc_006_a_visitor_creates_a_customer_account(page, base_url, data, fake):
+def test_tc_006_a_visitor_creates_a_customer_account(page, base_url, fake):
     # Given the user is on the "register" page
     page.goto(f"{base_url}/register.html")
     # When the user types "{{fake.customer_name}}" into the "Full name" field
@@ -82,7 +82,7 @@ def test_tc_006_a_visitor_creates_a_customer_account(page, base_url, data, fake)
 
 @pytest.mark.tc("TC-007")
 @pytest.mark.req("REQ-003")
-def test_tc_007_an_order_just_above_the_threshold_ships_free(page, base_url, data, fake):
+def test_tc_007_an_order_just_above_the_threshold_ships_free(page, base_url):
     # Given the user is on the "shipping" page
     page.goto(f"{base_url}/shipping.html")
     # When the user types "100.01" into the "Order subtotal" field
@@ -91,3 +91,56 @@ def test_tc_007_an_order_just_above_the_threshold_ships_free(page, base_url, dat
     page.get_by_role("button", name="Calculate shipping", exact=True).click()
     # Then the user should see "Shipping: free"
     expect(page.get_by_text("Shipping: free").first).to_be_visible()
+
+
+@pytest.mark.tc("TC-008")
+@pytest.mark.req("REQ-005")
+def test_tc_008_the_api_registers_a_customer(api, fake):
+    # When the client sets the request field "name" to "{{fake.customer_name}}"
+    api.set_field("name", fake["customer_name"])
+    # And the client sets the request field "email" to "{{fake.customer_email}}"
+    api.set_field("email", fake["customer_email"])
+    # And the client sets the request field "phone" to "{{fake.customer_phone}}"
+    api.set_field("phone", fake["customer_phone"])
+    # And the client sends a "POST" request to "/api/customers"
+    api.send("POST", "/api/customers")
+    # Then the response status should be "201"
+    assert api.status == 201
+    # And the response field "name" should be "{{fake.customer_name}}"
+    assert api.field("name") == fake["customer_name"]
+
+
+@pytest.mark.tc("TC-009")
+@pytest.mark.req("REQ-005")
+def test_tc_009_the_api_rejects_a_customer_without_a_phone(api, fake):
+    # When the client sets the request field "name" to "{{fake.customer_name}}"
+    api.set_field("name", fake["customer_name"])
+    # And the client sets the request field "email" to "{{fake.customer_email}}"
+    api.set_field("email", fake["customer_email"])
+    # And the client sets the request field "phone" to ""
+    api.set_field("phone", "")
+    # And the client sends a "POST" request to "/api/customers"
+    api.send("POST", "/api/customers")
+    # Then the response status should be "400"
+    assert api.status == 400
+    # And the response field "error" should be "Name, a valid email and phone are required"
+    assert api.field("error") == "Name, a valid email and phone are required"
+
+
+@pytest.mark.tc("TC-010")
+@pytest.mark.req("REQ-005")
+def test_tc_010_a_customer_registered_through_the_api_is_stored_and_welcomed(api, db, fake):
+    # When the client sets the request field "name" to "{{fake.customer_name}}"
+    api.set_field("name", fake["customer_name"])
+    # And the client sets the request field "email" to "{{fake.customer_email}}"
+    api.set_field("email", fake["customer_email"])
+    # And the client sets the request field "phone" to "{{fake.customer_phone}}"
+    api.set_field("phone", fake["customer_phone"])
+    # And the client sends a "POST" request to "/api/customers"
+    api.send("POST", "/api/customers")
+    # Then the response status should be "201"
+    assert api.status == 201
+    # And the "customers" table should have "1" rows where "email" is "{{fake.customer_email}}"
+    assert db.count("customers", "email", fake["customer_email"]) == 1
+    # And the "email_outbox" table should have "1" rows where "recipient" is "{{fake.customer_email}}"
+    assert db.count("email_outbox", "recipient", fake["customer_email"]) == 1

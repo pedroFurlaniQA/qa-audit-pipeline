@@ -20,7 +20,7 @@ from pathlib import Path
 from ..browser import Browser, elements
 from ..context import Context, StageBlocked
 from ..llm import extract_json
-from . import check
+from . import check, service
 from .report import excerpt
 
 REPRODUCER, ANALYST = "bug-reproducer", "bug-analyst"
@@ -59,8 +59,41 @@ def _replay(ctx: Context, browser: Browser, action: dict, fake) -> str:
     return browser.execute(replayed)
 
 
+def reproduce_service(ctx: Context, candidate: dict, execution: dict, folder: str) -> dict:
+    """Repeat an API or integration scenario from scratch, with new data. There is no screen to film:
+    the evidence is the HTTP exchange (or the database query) the failing expectation is judged on."""
+    failed = next(step for step in execution["steps"] if step["status"] == "failed")
+    fake = ctx.fake(f'{candidate["tc"]}:reproduction')
+    expected = f'{failed["keyword"]} {ctx.spec.resolve(failed["text"], fake, test_data=False)}'
+    session = service.ServiceSession(ctx, fake, execution["level"])
+    log, outcome, judgement, replayed_all = [], REPLAY_FAILED, {"passed": None, "reason": ""}, True
+    for step in execution["steps"]:
+        if step["index"] >= failed["index"]:
+            break
+        result = session.perform(step)
+        log.append({"step": f'{step["keyword"]} {step["text"]}', "result": result["detail"]})
+        if result["status"] == "error":
+            replayed_all = False
+            break
+    evidence = session.perform(failed)["evidence"] if replayed_all else session.exchange
+    ctx.store.write(REPRODUCER, f"{folder}/evidence.txt", evidence + "\n")
+    if replayed_all:
+        try:  # "reproduced" is decided by the independent checker on the new evidence, not by this agent
+            judgement = ctx.ask(check.ACTOR, {"step": expected, "evidence": ctx.store.read(f"{folder}/evidence.txt")},
+                                check._parse)
+            outcome = NOT_REPRODUCED if judgement["passed"] else REPRODUCED
+        except StageBlocked as exc:
+            judgement = {"passed": None, "reason": exc.reason}
+    reproduction = {"outcome": outcome, "expected": expected, "checker": judgement, "replayed": log, "video": "",
+                    "evidence": f"{folder}/evidence.txt", "screenshot": ""}
+    ctx.store.write_json(REPRODUCER, f"{folder}/reproduction.json", reproduction)
+    return reproduction
+
+
 def reproduce(ctx: Context, candidate: dict, execution: dict, folder: str) -> dict:
     """Replay the scenario up to the failing step in a new browser session, recording a video."""
+    if execution.get("level", "ui") != "ui":
+        return reproduce_service(ctx, candidate, execution, folder)
     failed = next(step for step in execution["steps"] if step["status"] == "failed")
     fake = ctx.fake(f'{candidate["tc"]}:reproduction')  # fresh values, as a second tester would use
     expected = f'{failed["keyword"]} {ctx.spec.resolve(failed["text"], fake, test_data=False)}'
@@ -120,6 +153,9 @@ def analyse(ctx: Context, candidate: dict, reproduction: dict, scenario: dict) -
     requirement = ctx.spec.requirement(candidate["requirement"])
     criteria = [ac for ac in requirement["acceptance_criteria"] if ac["id"] in candidate["criteria"]]
     payload = {
+        "standards": ctx.standards(ANALYST, f'defect report for a failed {candidate.get("level", "ui")} test: expected '
+                                            "and actual result, steps to reproduce, evidence, severity, classification"),
+        "level": candidate.get("level", "ui"),
         "requirement": {"id": requirement["id"], "title": requirement["title"], "risk": requirement["risk"]},
         "acceptance_criteria": criteria,
         "scenario": [f'{step["keyword"]} {step["text"]}' for step in scenario["steps"]],
@@ -145,9 +181,9 @@ def _report(ctx: Context, candidate: dict, reproduction: dict, analysis: dict | 
     replayed = "\n".join(f'{number}. {entry["step"]}  \n   `{entry["result"]}`'
                          for number, entry in enumerate(reproduction["replayed"], 1)) or "Nothing was replayed."
     outcome = {
-        REPRODUCED: "**Reproduced** in a clean browser session with new test data.",
-        NOT_REPRODUCED: "**Not reproduced**: the same steps in a clean session gave the expected result. Treat as intermittent.",
-        REPLAY_FAILED: "**Could not be replayed**: the steps did not complete in a clean session. See the log below.",
+        REPRODUCED: "**Reproduced** from scratch with new test data.",
+        NOT_REPRODUCED: "**Not reproduced**: the same steps from scratch gave the expected result. Treat as intermittent.",
+        REPLAY_FAILED: "**Could not be replayed**: the steps did not complete when repeated from scratch. See the log below.",
     }[reproduction["outcome"]]
     if analysis:
         questions = "\n".join(f"- {question}" for question in analysis["questions"]) or "- None."
@@ -158,14 +194,26 @@ def _report(ctx: Context, candidate: dict, reproduction: dict, analysis: dict | 
         assessment = "The analyst produced no valid assessment. The facts above are complete without it."
     steps = "\n".join(f"{number}. {step}" for number, step in enumerate(candidate["steps"], 1))
     video = f'`{reproduction["video"]}`' if reproduction["video"] else "not recorded"
+    if candidate.get("level", "ui") == "ui":
+        watch = (f'- Video of the reproduction: {video}\n'
+                 f'- Final screen of the reproduction: `{reproduction["screenshot"] or "not captured"}`\n'
+                 f'- Screen from the original execution: `{candidate["screenshot"]}`')
+        shown = "What the page showed in the reproduction"
+    else:
+        watch = (f'This is a {candidate["level"]} scenario: there is no screen, so there is no video. The reproduction is the '
+                 f'exchange with the service, repeated from scratch with new data.\n\n'
+                 f'- Exchange of the reproduction: `{reproduction["evidence"]}`\n'
+                 f'- Exchange of the original execution: `{candidate["snapshot"]}`')
+        shown = "What the service answered in the reproduction"
     return f"""# {candidate["id"]}: bug candidate, awaiting QA triage
 
 **This is not a ticket yet.** A scenario failed and the failure was confirmed from the evidence. Whether it is
-a bug is your decision. Watch the video, compare expected and actual, then confirm or reject below.
+a bug is your decision. Look at the reproduction, compare expected and actual, then confirm or reject below.
 
 | | |
 |---|---|
 | Scenario | {candidate["tc"]}: {scenario["name"]} |
+| Test level | {candidate.get("level", "ui")} |
 | Requirement | {requirement["id"]}: {requirement["title"]} (risk {requirement["risk"]}) |
 | Suggested severity | {candidate["severity"]}, from the risk of the requirement |
 | Reproduction | {reproduction["outcome"]} |
@@ -173,9 +221,7 @@ a bug is your decision. Watch the video, compare expected and actual, then confi
 
 ## 1. Watch
 
-- Video of the reproduction: {video}
-- Final screen of the reproduction: `{reproduction["screenshot"] or "not captured"}`
-- Screen from the original execution: `{candidate["screenshot"]}`
+{watch}
 
 ## 2. The scenario
 
@@ -197,7 +243,7 @@ The step that failed: `{candidate["expected"]}`
 - Original execution, independent checker: {candidate["actual_checker"]}
 - Reproduction, independent checker: {reproduction["checker"]["reason"] or "not judged"}
 
-What the page showed in the reproduction:
+{shown}:
 
 ```
 {excerpt(ctx.store.read(reproduction["evidence"] or candidate["snapshot"]))}

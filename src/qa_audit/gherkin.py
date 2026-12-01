@@ -7,7 +7,7 @@ import re
 from dataclasses import asdict, dataclass, field
 
 from .skills import Vocabulary
-from .spec import TECHNIQUES, Spec
+from .spec import LEVELS, TECHNIQUES, Spec
 
 KEYWORDS = ("Given", "When", "Then", "And", "But")
 UNSUPPORTED = ("Background:", "Scenario Outline:", "Scenario Template:", "Examples:", "Rule:", "|", '"""', "```")
@@ -39,13 +39,19 @@ class Scenario:
         return [tag[1:] for tag in self.tags if tag.startswith("@" + prefix)]
 
     @property
+    def level(self) -> str:
+        """The test level of the scenario: @api or @integration, otherwise ui."""
+        return next((tag[1:] for tag in self.tags if tag[1:] in LEVELS), "ui")
+
+    @property
     def tc(self) -> str:
         ids = self.tagged("TC-")
         return ids[0] if ids else ""
 
     def as_dict(self) -> dict:
         steps = [{"index": i, **asdict(step)} for i, step in enumerate(self.steps, 1)]
-        return {"tc": self.tc, "name": self.name, "tags": self.tags, "requirements": self.tagged("REQ-"),
+        return {"tc": self.tc, "name": self.name, "level": self.level, "tags": self.tags,
+                "requirements": self.tagged("REQ-"),
                 "criteria": self.tagged("AC-"), "steps": steps}
 
 
@@ -106,11 +112,14 @@ def _inventory_names(inventory: dict[str, list[dict]]) -> dict[str, set[str]]:
     return names
 
 
-def lint(feature: Feature, spec: Spec, vocabulary: Vocabulary, inventory: dict[str, list[dict]] | None = None) -> list[dict]:
+def lint(feature: Feature, spec: Spec, vocabulary: Vocabulary, inventory: dict[str, list[dict]] | None = None,
+         tables: dict[str, list[str]] | None = None) -> list[dict]:
     """Findings of the design gate. Each one is {rule, scenario, message}; none means approved.
 
     `inventory` is what the field scout found on each page ({page: [{kind, name}]}). When it is
     given, a step that names a field, button or link that exists nowhere is rejected.
+    `tables` is the database schema it read ({table: [columns]}), used the same way for the
+    database steps of integration scenarios.
     """
     findings: list[dict] = []
 
@@ -127,6 +136,8 @@ def lint(feature: Feature, spec: Spec, vocabulary: Vocabulary, inventory: dict[s
     covered: set[str] = set()
     typed: dict[str, list[tuple[str, str, bool]]] = {}  # requirement -> (field label, value, tagged @boundary)
     techniques_used: dict[str, set[str]] = {}  # requirement -> technique tags on its scenarios
+    levels_used: dict[str, set[str]] = {}  # requirement -> test levels of its scenarios
+    request_fields = spec.request_fields()
     for scenario in feature.scenarios:
         label = scenario.tc or scenario.name
         tcs = [tag for tag in scenario.tags if TC_TAG.match(tag)]
@@ -144,6 +155,9 @@ def lint(feature: Feature, spec: Spec, vocabulary: Vocabulary, inventory: dict[s
             if spec.requirement(req_id) is None:
                 add("G004", label, f"@{req_id} is not a requirement in the spec")
             techniques_used.setdefault(req_id, set()).update(tag[1:] for tag in scenario.tags if tag[1:] in TECHNIQUES)
+            levels_used.setdefault(req_id, set()).add(scenario.level)
+        if sum(tag[1:] in LEVELS for tag in scenario.tags) > 1:
+            add("G018", label, f"has more than one test level tag; choose one of {['@' + level for level in LEVELS]}")
         acs = scenario.tagged("AC-")
         if not requirements or not acs:
             add("G004", label, "needs a @REQ- tag and at least one @AC- tag for traceability")
@@ -182,6 +196,32 @@ def lint(feature: Feature, spec: Spec, vocabulary: Vocabulary, inventory: dict[s
                                    f'{step.kind.capitalize()} step. Use one of: {allowed}')
                 continue
             pattern, values = matched
+            if scenario.level not in pattern.levels:
+                allowed = "; ".join(p.sentence for p in vocabulary.patterns if p.role == wanted and scenario.level in p.levels)
+                add("G018", label, f'"{step.text}" is a step of the {" / ".join(pattern.levels)} level, and this is a '
+                                   f"{scenario.level} scenario. At this level use: {allowed}")
+                continue
+            if pattern.id == "api_send":
+                if spec.endpoint(values["method"], values["endpoint"]) is None:
+                    known = sorted(f'{e["method"]} {e["path"]}' for e in spec.endpoints)
+                    add("G020", label, f'{values["method"]} {values["endpoint"]} is not in the API contract of the spec; '
+                                       f"the endpoints are {known}")
+            if pattern.id == "api_field":
+                if values["field"] not in request_fields:
+                    add("G020", label, f'no endpoint of the API contract has a request field "{values["field"]}"; '
+                                       f"the fields are {sorted(request_fields)}")
+                generated = request_fields.get(values["field"])
+                if generated and "@negative" not in scenario.tags and values["text"] != "{{fake." + generated + "}}":
+                    add("G012", label, f'"{values["field"]}" is a generated field: send ' + "{{fake." + generated + "}}"
+                        + " instead of a value written by hand (only a @negative scenario may send an invalid one)")
+                for req_id in requirements:
+                    typed.setdefault(req_id, []).append((values["field"], values["text"], "@boundary" in scenario.tags))
+            if pattern.id == "db_rows" and tables is not None:
+                if values["table"] not in tables:
+                    add("G020", label, f'there is no table "{values["table"]}" in the database; the tables are {sorted(tables)}')
+                elif values["column"] not in tables[values["table"]]:
+                    add("G020", label, f'table "{values["table"]}" has no column "{values["column"]}"; '
+                                       f'its columns are {tables[values["table"]]}')
             if pattern.id == "type":
                 fields = fields_by_label.get(values["label"].lower(), [])
                 if fields and values["text"] not in ["{{fake." + name + "}}" for name in fields]:
@@ -212,4 +252,11 @@ def lint(feature: Feature, spec: Spec, vocabulary: Vocabulary, inventory: dict[s
         for technique in requirement.get("techniques", []):
             if technique not in techniques_used.get(req_id, set()):
                 add("G017", "-", f"{req_id} requires the {technique} technique: no scenario for it is tagged @{technique}")
+        for level in requirement.get("levels", ["ui"]):
+            if level not in levels_used.get(req_id, set()):
+                tag = "no level tag" if level == "ui" else f"@{level}"
+                add("G019", "-", f"{req_id} must be tested at the {level} level: none of its scenarios is one ({tag})")
+        if requirement["risk"] == "high" and req_id in levels_used and not techniques_used.get(req_id):
+            add("G021", "-", f"{req_id} is high risk and only its happy path is tested: add a scenario tagged with "
+                             f"a technique ({', '.join('@' + technique for technique in TECHNIQUES)})")
     return findings

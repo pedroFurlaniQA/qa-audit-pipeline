@@ -22,6 +22,7 @@ from .run import (
 TRACE = {
     "run.started": ("mode", "spec", "run_tag", "budget_usd"),
     "fields.checked": ("covered", "not_generated", "gaps", "stale"),
+    "knowledge.retrieved": ("agent", "cards"),
     "gate.design": ("round", "verdict", "rules"),
     "execution.finished": ("tc", "verdict"),
     "check.finished": ("tc", "verdict"),
@@ -155,6 +156,43 @@ def _eval(args) -> int:
     return 0 if report["ok"] else 1
 
 
+def _knowledge(args) -> int:
+    from .knowledge import KnowledgeError, evaluate, load_knowledge
+
+    try:
+        knowledge = load_knowledge(Path(args.dir))
+    except KnowledgeError as exc:
+        print(f"INVALID: {exc}", file=sys.stderr)
+        return 1
+    if args.action == "search":
+        if not args.query:
+            print("search needs a query", file=sys.stderr)
+            return 2
+        for card, score in knowledge.retrieve(args.agent, args.query, args.k):
+            source = knowledge.sources.get(card.source, {}).get("title", card.source)
+            print(f"{score:>7.3f}  {card.id}  [{source}, {card.section}]")
+            print(f"         {card.rule}")
+            if card.enforced_by:
+                print(f"         enforced by {', '.join(card.enforced_by)}")
+        return 0
+    if args.action == "eval":
+        report = evaluate(knowledge, Path(args.evals))
+        print(f"recall@{report['k']}: {report['recall']:.0%} on {report['cases']} tasks (threshold {report['threshold']:.0%})")
+        for failure in report["failures"]:
+            print(f"    {failure['id']}: missing {failure['missing']}, got {failure['got']}")
+        return 0 if report["ok"] else 1
+    record = knowledge.record()
+    print(f"VALID: {record['knowledge_cards']} rule cards from {len(knowledge.sources)} sources, "
+          f"{record['knowledge_passages']} passages from local documents.")
+    print(f"Not reviewed by a person yet: {record['knowledge_unreviewed']} cards.")
+    print("Gate rules that enforce a card:")
+    for rule, cards in knowledge.enforcement().items():
+        print(f"  {rule}  {', '.join(cards)}")
+    guidance = sorted(card.id for card in knowledge.cards.values() if not card.passage and not card.enforced_by)
+    print(f"Guidance only (no gate rule): {', '.join(guidance)}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="qa_audit", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -198,6 +236,15 @@ def main() -> int:
     evaluate.add_argument("--tier", help="run the selected agents on this tier instead of their routed one")
     evaluate.add_argument("--routing", default="config/model-routing.yaml")
     evaluate.set_defaults(handler=_eval)
+
+    knowledge = commands.add_parser("knowledge", help="check the knowledge base, search it as an agent would, or measure retrieval")
+    knowledge.add_argument("action", choices=("check", "search", "eval"))
+    knowledge.add_argument("query", nargs="?", help="search: the task, in words")
+    knowledge.add_argument("--agent", default="test-designer", help="search: the agent the cards are retrieved for")
+    knowledge.add_argument("-k", type=int, default=3, help="search: how many cards")
+    knowledge.add_argument("--dir", default="knowledge")
+    knowledge.add_argument("--evals", default="evals/knowledge.yaml")
+    knowledge.set_defaults(handler=_knowledge)
 
     review = commands.add_parser("review", help="record the human decision on a run's pull request")
     review.add_argument("run")

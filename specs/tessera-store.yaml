@@ -20,6 +20,17 @@ system_under_test:
         marker_column: email
       - table: email_outbox
         marker_column: recipient
+  # The API contract: every endpoint a scenario below the UI may call, and its request fields.
+  # A field mapped to an entry of the field catalog is filled with generated data ({{fake.<name>}});
+  # map it to null when its values are chosen by the scenario.
+  api:
+    endpoints:
+      - method: POST
+        path: /api/customers
+        fields:
+          name: customer_name
+          email: customer_email
+          phone: customer_phone
 test_data: tessera-store.testdata.yaml
 fields: tessera-store.fields.yaml
 
@@ -64,3 +75,16 @@ requirements:
     acceptance_criteria:
       - id: AC-004-1
         text: Submitting a full name, an email and a phone shows "Account created for" followed by the name.
+
+  - id: REQ-005
+    title: Client systems can register a customer through the API
+    risk: high
+    levels: [api, integration]   # the gate requires a scenario at each level: @api and @integration
+    techniques: [negative]
+    acceptance_criteria:
+      - id: AC-005-1
+        text: A POST to /api/customers with a name, an email and a phone answers 201 and returns the name.
+      - id: AC-005-2
+        text: A request with an empty phone answers 400 with the error "Name, a valid email and phone are required".
+      - id: AC-005-3
+        text: A registered customer is stored once in the customers table and one welcome message is queued in email_outbox.

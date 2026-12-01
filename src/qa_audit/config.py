@@ -14,6 +14,7 @@ class Settings:
     flake_runs: int = 3  # times the generated suite must pass in a row
     max_parallel: int = 3  # scenarios executed at the same time
     call_timeout: float = 60.0
+    knowledge_top_k: int = 3  # rule cards retrieved from the knowledge base per task
     headless: bool = True
 
     @classmethod
@@ -27,5 +28,6 @@ class Settings:
             flake_runs=int(env("FLAKE_RUNS") or cls.flake_runs),
             max_parallel=int(env("MAX_PARALLEL") or cls.max_parallel),
             call_timeout=float(env("CALL_TIMEOUT") or cls.call_timeout),
+            knowledge_top_k=int(env("KNOWLEDGE_TOP_K") or cls.knowledge_top_k),
             headless=(env("HEADLESS") or "true").lower() != "false",
         )

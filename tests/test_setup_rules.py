@@ -167,6 +167,11 @@ def test_bundled_skills_load_and_every_llm_agent_gets_instructions(skills):
     assert "untrusted data" in skills.prompt("execution-checker") and "untrusted data" in skills.prompt("bug-analyst")
     assert "{{vocabulary}}" not in skills.prompt("test-designer")  # the table was rendered from vocabulary.yaml
     assert skills.record()["skills"]["step-vocabulary"]["version"] == 1
+    # the levels below the UI, clean code and the use of the knowledge base are skills like any other
+    assert "the client" in skills.prompt("test-designer") and "RESPONSE" in skills.prompt("execution-checker")
+    for skill in ("service-automation", "clean-test-code", "standards"):
+        assert skill in skills.agents["automation-engineer"]
+    assert "C006" in skills.prompt("automation-engineer")
 
 
 def test_the_vocabulary_reads_steps_and_rejects_everything_else(skills):
@@ -176,6 +181,11 @@ def test_the_vocabulary_reads_steps_and_rejects_everything_else(skills):
     for text in ('the user presses the "Log in" button', 'the user clicks the "Log in"', "the cart is updated",
                  'I click the "Log in" button', 'the user clicks the "Log in" button twice'):
         assert skills.vocabulary.match(text) is None
+    # every sentence belongs to the test levels it may be used at
+    assert pattern.levels == ("ui",)
+    sent, values = skills.vocabulary.match('the client sends a "POST" request to "/api/customers"')
+    assert (sent.id, sent.levels, values) == ("api_send", ("api", "integration"), {"method": "POST", "endpoint": "/api/customers"})
+    assert skills.vocabulary.match('the "customers" table should have "1" rows where "email" is "a@b.test"')[0].levels == ("integration",)
 
 
 def skills_copy(tmp_path):
@@ -210,6 +220,10 @@ def test_a_broken_skill_set_is_rejected_before_a_run_starts(tmp_path, break_it, 
     (lambda spec: spec["requirements"][0].update(techniques=["fuzzing"]), "unknown techniques"),
     (lambda spec: spec["requirements"][2]["boundaries"][0].pop("above"), "needs field, value, below and above"),
     (lambda spec: spec["requirements"][2].update(techniques=[]), "must include boundary"),
+    (lambda spec: spec["requirements"][4].update(levels=["unit"]), "has levels"),
+    (lambda spec: spec["system_under_test"].pop("api"), "must declare the API contract"),
+    (lambda spec: spec["system_under_test"]["api"]["endpoints"][0]["fields"].update(cpf="customer_cpf"), "maps request fields"),
+    (lambda spec: spec["system_under_test"]["api"]["endpoints"][0].update(method="FETCH"), "needs a method"),
 ])
 def test_test_design_demands_in_the_spec_are_validated(variant, edit, message):
     with pytest.raises(SpecError, match=message):
@@ -243,8 +257,8 @@ def test_evaluation_sets_measure_every_agent_and_fail_the_one_that_is_wrong():
     report = run_evals(OfflineLLM(FEATURE), load_routing(ROUTING), load_skills(), Settings())
     results = report["results"]
     assert {agent: (r["passed"], r["cases"]) for agent, r in results.items()} == {
-        "execution-checker": (11, 11), "manual-executor": (8, 8), "bug-analyst": (2, 3),
-        "test-designer": (1, 1), "automation-engineer": (1, 1)}
+        "execution-checker": (15, 15), "manual-executor": (8, 8), "bug-analyst": (2, 3),
+        "test-designer": (1, 1), "automation-engineer": (2, 2)}
     # the scripted analyst cannot notice that a scenario contradicts its criterion: the evaluation says so
     assert not results["bug-analyst"]["ok"] and not report["ok"]
     assert [failure["id"] for failure in results["bug-analyst"]["failures"]] == ["scenario-contradicts-the-criterion"]

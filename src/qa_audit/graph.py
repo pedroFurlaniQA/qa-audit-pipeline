@@ -17,6 +17,7 @@ from .stages.intake import make_field_scout
 from .stages.manual import make_executor
 from .stages.pr import make_pr_builder
 from .stages.report import make_reporter
+from .stages.service import make_service_executor
 from .stages.verify import make_verifier
 
 AWAITING_REVIEW, BLOCKED = "AWAITING_HUMAN_REVIEW", "BLOCKED"
@@ -27,6 +28,7 @@ class State(TypedDict, total=False):
     field_gaps: list[dict]
     stale_fields: list[str]
     ui_inventory: dict[str, list[dict]]
+    db_schema: dict[str, list[str]] | None
     feature_text: str
     design_round: int
     design_findings: list[dict]
@@ -89,7 +91,9 @@ def build_graph(ctx: Context):
             return CLOSING
         if state["design_findings"]:
             return "test_designer"  # revise, with the gate's findings as feedback
-        return [Send("manual_executor", {"scenario": scenario}) for scenario in state["scenarios"]]
+        # one executor per scenario, chosen by its test level: a model in a browser for the UI, code below it
+        return [Send("manual_executor" if scenario["level"] == "ui" else "service_executor", {"scenario": scenario})
+                for scenario in state["scenarios"]]
 
     def after_automation_gate(state: State):
         return "automation_engineer" if any(d["automate"] for d in state["decisions"]) else CLOSING
@@ -106,7 +110,8 @@ def build_graph(ctx: Context):
     for name, stage in [
         ("field_scout", make_field_scout(ctx)),
         ("test_designer", make_designer(ctx)), ("design_gate", make_design_gate(ctx)),
-        ("manual_executor", make_executor(ctx)), ("execution_checker", make_checker(ctx)),
+        ("manual_executor", make_executor(ctx)), ("service_executor", make_service_executor(ctx)),
+        ("execution_checker", make_checker(ctx)),
         ("test_reporter", make_reporter(ctx)), ("bug_investigation", make_bug_investigator(ctx)),
         ("automation_gate", make_gate(ctx)),
         ("automation_engineer", make_engineer(ctx)), ("automation_verifier", make_verifier(ctx)),
@@ -119,8 +124,9 @@ def build_graph(ctx: Context):
     graph.add_edge(START, "field_scout")
     graph.add_conditional_edges("field_scout", unless_blocked("test_designer"), ["test_designer", CLOSING])
     graph.add_conditional_edges("test_designer", unless_blocked("design_gate"), ["design_gate", CLOSING])
-    graph.add_conditional_edges("design_gate", after_design_gate, ["test_designer", "manual_executor", CLOSING])
+    graph.add_conditional_edges("design_gate", after_design_gate, ["test_designer", "manual_executor", "service_executor", CLOSING])
     graph.add_edge("manual_executor", "execution_checker")
+    graph.add_edge("service_executor", "execution_checker")
     graph.add_edge("execution_checker", "test_reporter")
     graph.add_edge("test_reporter", "bug_investigation")
     graph.add_edge("bug_investigation", "automation_gate")

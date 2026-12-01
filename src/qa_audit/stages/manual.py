@@ -91,7 +91,8 @@ def execute_scenario(ctx: Context, scenario: dict) -> dict:
                 record["screenshot"] = ctx.store.register(ACTOR, f"{stem}.png")
     except Exception as exc:  # browser or infrastructure failure: the scenario is blocked, the run goes on
         verdict, error = "blocked", f"{type(exc).__name__}: {str(exc).splitlines()[0][:200]}"
-    execution = {"tc": tc, "name": scenario["name"], "verdict": verdict, "error": error, "steps": steps}
+    execution = {"tc": tc, "name": scenario["name"], "level": "ui", "executed_by": ACTOR, "verdict": verdict,
+                 "error": error, "steps": steps}
     ctx.store.write_json(ACTOR, f"02-manual/{tc}/execution.json", execution)
     ctx.audit.record(ACTOR, "execution.finished", tc=tc, verdict=verdict)
     return execution

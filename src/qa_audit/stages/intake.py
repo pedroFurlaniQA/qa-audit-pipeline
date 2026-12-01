@@ -10,6 +10,7 @@ import yaml
 
 from ..browser import Browser, elements
 from ..context import Context, StageBlocked
+from ..database import schema
 
 ACTOR = "field-scout"
 IGNORED_KINDS = ("input:submit", "input:button", "input:reset", "input:checkbox", "input:radio", "input:file")
@@ -74,8 +75,12 @@ def make_field_scout(ctx: Context):
             ctx.store.write(ACTOR, "00-intake/field-proposals.yaml",
                             header + yaml.safe_dump({"fields": proposals}, sort_keys=False))
         ctx.store.write_json(ACTOR, "00-intake/ui-inventory.json", inventory)
+        # What a scenario below the UI may name: the API contract the QA declared and the tables that really exist.
+        tables = schema(ctx.spec.database) if ctx.spec.database is not None else None
+        ctx.store.write_json(ACTOR, "00-intake/service-inventory.json",
+                             {"endpoints": list(ctx.spec.endpoints), "tables": tables or {}})
         ctx.audit.record(ACTOR, "fields.checked", covered=len(covered), not_generated=len(not_generated),
                          gaps=[f'{gap["page"]}/{gap["label"]}' for gap in gaps], stale=stale)
-        return {"field_gaps": gaps, "stale_fields": stale, "ui_inventory": inventory}
+        return {"field_gaps": gaps, "stale_fields": stale, "ui_inventory": inventory, "db_schema": tables}
 
     return field_scout

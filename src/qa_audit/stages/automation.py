@@ -1,4 +1,5 @@
-"""Stage 6: the automation engineer writes pytest + Playwright tests for the approved scenarios.
+"""Stage 6: the automation engineer writes pytest tests for the approved scenarios: Playwright for the
+UI level, the harness's `api` and `db` fixtures for the API and integration levels.
 
 It works from the checked manual execution (the actions that were really performed and the
 elements they touched), not from a guess about the page. The harness around the tests
@@ -15,7 +16,13 @@ TEST_FILE = "test_scenarios.py"
 CONFTEST = '''"""Test harness owned by the pipeline. Agents cannot write this file."""
 import json
 import os
+import re
+import sqlite3
+import urllib.error
+import urllib.request
 import uuid
+from contextlib import closing
+from pathlib import Path
 
 import pytest
 import yaml
@@ -72,16 +79,81 @@ MUTATION_SCRIPT = """(targets) => {
 }"""
 
 
+def _mutated(request) -> list:
+    return json.loads(os.environ.get("QA_MUTANTS", "{}")).get(request.node.name) or []
+
+
 @pytest.fixture
 def page(browser, request):
     context = browser.new_context()
     page = context.new_page()
     page.set_default_timeout(5000)
-    targets = json.loads(os.environ.get("QA_MUTANTS", "{}")).get(request.node.name)
+    targets = _mutated(request)
     if targets:
         page.add_init_script(f"({MUTATION_SCRIPT})({json.dumps(targets)})")
     yield page
     context.close()
+
+
+class ApiClient:
+    """One test's conversation with the API: the request fields set so far, then the last response.
+    Under the mutation check the response is withheld, so a test that still passes checks nothing."""
+
+    def __init__(self, base_url: str, mutated: bool):
+        self._base_url, self._mutated = base_url, mutated
+        self._fields: dict = {}
+        self.status: int | None = None
+        self.body: object = None
+
+    def set_field(self, name: str, value: str) -> None:
+        self._fields[name] = value
+
+    def send(self, method: str, path: str) -> None:
+        data = json.dumps(self._fields).encode("utf-8") if method != "GET" else None
+        request = urllib.request.Request(self._base_url + path, data=data, method=method,
+                                         headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                self.status, text = response.status, response.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as error:
+            self.status, text = error.code, error.read().decode("utf-8", "replace")
+        try:
+            self.body = json.loads(text)
+        except ValueError:
+            self.body = None
+        if self._mutated:
+            self.status, self.body = 0, None
+
+    def field(self, name: str) -> str | None:
+        """A field of the last JSON response, as text. None when it is not there."""
+        value = self.body.get(name) if isinstance(self.body, dict) else None
+        return None if value is None else str(value)
+
+
+@pytest.fixture
+def api(base_url, request) -> ApiClient:
+    return ApiClient(base_url, bool(_mutated(request)))
+
+
+class Database:
+    """Read-only view of what the service stored. Tests can count rows, never change them."""
+
+    def __init__(self, path: str, mutated: bool):
+        self._uri, self._mutated = Path(path).resolve().as_uri() + "?mode=ro", mutated
+
+    def count(self, table: str, column: str, value: str) -> int:
+        if not re.fullmatch("[A-Za-z0-9_]+", table) or not re.fullmatch("[A-Za-z0-9_]+", column):
+            raise ValueError(f"invalid table or column name: {table!r}, {column!r}")
+        if self._mutated:
+            return -1
+        with closing(sqlite3.connect(self._uri, uri=True)) as db:
+            query = f'SELECT COUNT(*) FROM "{table}" WHERE CAST("{column}" AS TEXT) = ?'
+            return db.execute(query, (value,)).fetchone()[0]
+
+
+@pytest.fixture
+def db(request) -> Database:
+    return Database(os.environ["QA_DATABASE"], bool(_mutated(request)))
 '''
 
 PYTEST_INI = """[pytest]
@@ -106,13 +178,19 @@ def make_engineer(ctx: Context):
         approved = {decision["tc"] for decision in state["decisions"] if decision["automate"]}
         executions = {execution["tc"]: execution for execution in state["executions"]}
         scenarios = [
-            {"tc": scenario["tc"], "name": scenario["name"], "requirement": scenario["requirements"][0],
+            {"tc": scenario["tc"], "name": scenario["name"], "level": scenario.get("level", "ui"),
+             "requirement": scenario["requirements"][0],
              "steps": [{"keyword": step["keyword"], "kind": step["kind"], "text": step["text"],
                         "action": step.get("action")} for step in executions[scenario["tc"]]["steps"]]}
             for scenario in sorted(state["scenarios"], key=lambda scenario: scenario["tc"])
             if scenario["tc"] in approved
         ]
-        payload = {"scenarios": scenarios, "feedback": state.get("verification", {}).get("findings", [])}
+        levels = sorted({scenario["level"] for scenario in scenarios})
+        standards = {card["id"]: card for level in levels for card in ctx.standards(
+            ACTOR, f"automated {level} test code: maintainable, readable, independent tests with real assertions; "
+                   + ("locators, pages and waits" if level == "ui" else "api contract, request, response status, stored data"))}
+        payload = {"standards": list(standards.values()), "scenarios": scenarios,
+                   "feedback": state.get("verification", {}).get("findings", [])}
         source = ctx.ask(ACTOR, payload, _python_source)
         folder = f"07-automation/round-{round_}"
         ctx.store.write("pipeline", f"{folder}/conftest.py", CONFTEST)

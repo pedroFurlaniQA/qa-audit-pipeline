@@ -29,7 +29,8 @@ def build_results(scenarios: list[dict], executions: list[dict], checks: list[di
     for scenario in sorted(scenarios, key=lambda scenario: scenario["tc"]):
         tc = scenario["tc"]
         results.append({
-            "tc": tc, "name": scenario["name"], "requirements": scenario["requirements"],
+            "tc": tc, "name": scenario["name"], "level": scenario.get("level", "ui"),
+            "requirements": scenario["requirements"],
             "criteria": scenario["criteria"], "tags": scenario["tags"],
             "executor": by_tc[tc]["verdict"], "check": checked[tc]["verdict"],
             "result": RESULT[checked[tc]["verdict"]], "note": checked[tc]["note"],
@@ -49,13 +50,14 @@ def build_candidates(ctx: Context, results: list[dict], executions: list[dict], 
         judgement = next(j for j in checked[result["tc"]]["judgements"] if j["index"] == failed["index"])
         requirement = ctx.spec.requirement(result["requirements"][0])
         defects.append({
-            "id": f"BUG-{len(defects) + 1:03d}", "tc": result["tc"], "requirement": requirement["id"],
+            "id": f"BUG-{len(defects) + 1:03d}", "tc": result["tc"], "level": result["level"],
+            "requirement": requirement["id"],
             "criteria": result["criteria"], "severity": SEVERITY[requirement["risk"]],
             "title": f'{requirement["title"]}: "{result["name"]}" fails',
             "steps": [f'{step["keyword"]} {step["text"]}' for step in execution["steps"]],
             "expected": f'{failed["keyword"]} {failed["text"]}',
             "actual_executor": failed["detail"], "actual_checker": judgement["reason"],
-            "snapshot": failed["snapshot"], "screenshot": failed["screenshot"],
+            "snapshot": failed["snapshot"], "screenshot": failed.get("screenshot", ""),
         })
     return defects
 
@@ -86,17 +88,18 @@ def make_reporter(ctx: Context):
         sections = [
             f"# Test report: {ctx.spec.feature}",
             f"Run `{ctx.audit.run_id}`. Spec `{ctx.spec.path.name}`. Scenarios designed in round "
-            f'{state["design_round"]}, executed manually in a real browser, each expected result re-judged '
-            "blind by an independent checker.",
+            f'{state["design_round"]}; UI scenarios executed by hand in a real browser, API and integration '
+            "scenarios over HTTP; each expected result re-judged blind by an independent checker.",
             "## Summary",
             table(["Scenarios", *RESULT.values(), "Bug candidates"],
                   [[len(results), *counts.values(), len(defects)]]),
             "## Results",
-            table(["Test case", "Scenario", "Requirement", "Criteria", "Executor", "Independent check", "Result", "Bug candidate"],
-                  [[r["tc"], r["name"], ", ".join(r["requirements"]), ", ".join(r["criteria"]), r["executor"],
+            table(["Test case", "Level", "Scenario", "Requirement", "Criteria", "Executor", "Independent check", "Result", "Bug candidate"],
+                  [[r["tc"], r["level"], r["name"], ", ".join(r["requirements"]), ", ".join(r["criteria"]), r["executor"],
                     r["check"], f'**{r["result"]}**', defect_of.get(r["tc"], "")] for r in results]),
             "## Bug candidates",
-            ("A failed scenario is a suspicion, not a ticket. Each one is reproduced on video and packaged for a QA "
+            ("A failed scenario is a suspicion, not a ticket. Each one is reproduced (on video at the UI level, as an "
+             "HTTP transcript below it) and packaged for a QA "
              "engineer to confirm or reject.\n\n"
              + table(["Candidate", "Suggested severity", "Requirement", "Title", "Package for triage"],
                      [[d["id"], d["severity"], d["requirement"], d["title"], f'`05-bugs/{d["id"]}/report.md`']
@@ -107,7 +110,8 @@ def make_reporter(ctx: Context):
             "## Requirement coverage",
             table(["Requirement", "Risk", "Criterion", "Test cases", "Result"], coverage_rows(ctx, results)),
             "## Evidence",
-            "Per step, under `02-manual/<test case>/`: `step-NN.png` (screenshot) and `step-NN.txt` (page snapshot). "
+            "Per step, under `02-manual/<test case>/`: `step-NN.txt` (the page snapshot, or the HTTP exchange or "
+            "database query of a service step) and, for UI steps, `step-NN.png` (screenshot). "
             "Independent judgements are in `03-check/<test case>.json`. Every file's SHA-256 is in `audit.jsonl`.",
         ]
         ctx.store.write(ACTOR, "04-report/test-report.md", "\n\n".join(sections) + "\n")

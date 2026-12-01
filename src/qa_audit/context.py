@@ -10,6 +10,7 @@ from typing import TypeVar
 from .audit import ArtifactStore, AuditLog
 from .config import Settings
 from .fakedata import FieldGenerator
+from .knowledge import KnowledgeBase
 from .llm import ChatFn, Reply, estimate_tokens
 from .routing import Routing
 from .skills import SkillSet
@@ -47,6 +48,8 @@ class Context:
     store: ArtifactStore
     base_url: str
     tag: str  # embedded in every generated value, so the run's test data can be found and deleted
+    knowledge: KnowledgeBase | None = None  # the standards the agents are given; None in an evaluation
+    retrieved: list[dict] = field(default_factory=list)  # which cards each agent was given, for the pull request
     usage: list[dict] = field(default_factory=list)  # one entry per model call, read by the cost-auditor
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _fakes: dict[str, FieldGenerator] = field(default_factory=dict)
@@ -57,6 +60,20 @@ class Context:
             if salt not in self._fakes:
                 self._fakes[salt] = FieldGenerator(self.spec.catalog, self.tag, salt)
             return self._fakes[salt]
+
+    def standards(self, agent: str, query: str) -> list[dict]:
+        """The rule cards of the knowledge base that apply to a task, as the agent will see them.
+        Which cards were retrieved for which agent goes into the audit trail: what an agent was
+        told is on record, the same way its skills are."""
+        if self.knowledge is None:
+            return []
+        hits = self.knowledge.retrieve(agent, query, self.settings.knowledge_top_k)
+        cards = [card.id for card, _ in hits]
+        self.audit.record("standards-librarian", "knowledge.retrieved", agent=agent, cards=cards,
+                          scores=[score for _, score in hits], query=query[:300])
+        with self._lock:
+            self.retrieved.append({"agent": agent, "cards": cards})
+        return [card.for_agent() for card, _ in hits]
 
     def spent(self) -> float:
         with self._lock:

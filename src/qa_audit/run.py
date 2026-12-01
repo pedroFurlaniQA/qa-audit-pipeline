@@ -17,6 +17,7 @@ from .config import Settings
 from .context import Context
 from .database import snapshot
 from .graph import AWAITING_REVIEW, build_graph
+from .knowledge import DEFAULT_KNOWLEDGE_DIR, load_knowledge
 from .llm import ChatFn
 from .routing import load_routing
 from .skills import DEFAULT_SKILLS_DIR, load_skills
@@ -39,11 +40,13 @@ def _serve(spec: Spec):
 
 def run_pipeline(spec_path: Path, runs_dir: Path, chat: ChatFn, settings: Settings, routing_path: Path,
                  on_event: Callable[[dict], None] | None = None, mode: str = "llm",
-                 database: Path | None = None, skills_dir: Path = DEFAULT_SKILLS_DIR) -> tuple[Path, dict]:
+                 database: Path | None = None, skills_dir: Path = DEFAULT_SKILLS_DIR,
+                 knowledge_dir: Path = DEFAULT_KNOWLEDGE_DIR) -> tuple[Path, dict]:
     """Run every stage up to the pull request package. Returns the run directory and its summary."""
     spec = load_spec(spec_path, database)
     routing = load_routing(routing_path)
     skills = load_skills(skills_dir)
+    knowledge = load_knowledge(knowledge_dir)
     run_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
     tag = "qa" + hashlib.sha256(run_id.encode()).hexdigest()[:8]  # embedded in every generated value
     run_dir = Path(runs_dir).resolve() / run_id
@@ -57,13 +60,20 @@ def run_pipeline(spec_path: Path, runs_dir: Path, chat: ChatFn, settings: Settin
                  budget_usd=routing.max_run_usd, max_design_rounds=settings.max_design_rounds,
                  max_automation_rounds=settings.max_automation_rounds, flake_runs=settings.flake_runs,
                  max_output_attempts=settings.max_output_attempts, max_parallel=settings.max_parallel,
-                 call_timeout=settings.call_timeout, **skills.record())
+                 call_timeout=settings.call_timeout, knowledge_top_k=settings.knowledge_top_k,
+                 **skills.record(), **knowledge.record())
     store.write("pipeline", "00-intake/spec.yaml", spec.path.read_text(encoding="utf-8"))
     store.write("pipeline", "00-intake/model-routing.yaml", routing.path.read_text(encoding="utf-8"))
+    # the knowledge base exactly as this run used it: every card, where it comes from and who reviewed it
+    store.write_json("standards-librarian", "00-intake/knowledge.json", {
+        **knowledge.record(), "sources": knowledge.sources,
+        "cards": [{"id": card.id, "source": card.source, "section": card.section, "topic": card.topic,
+                   "agents": list(card.agents), "enforced_by": list(card.enforced_by), "reviewed_by": card.reviewed_by}
+                  for card in knowledge.cards.values()]})
     with _serve(spec) as base_url:
         if spec.database is not None:  # what the database held before the run touched it
             store.write_json("pipeline", "00-intake/db-baseline.json", snapshot(spec.database))
-        ctx = Context(spec, settings, routing, skills, chat, audit, store, base_url, tag)
+        ctx = Context(spec, settings, routing, skills, chat, audit, store, base_url, tag, knowledge)
         build_graph(ctx).invoke({}, config={"max_concurrency": settings.max_parallel, "recursion_limit": 50})
     return run_dir, json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
 
@@ -119,6 +129,11 @@ def _ticket(candidate: dict, record: dict, run_id: str) -> str:
     analysis = candidate.get("analysis") or {}
     folder = f'05-bugs/{candidate["id"]}'
     steps = "\n".join(f"{number}. {step}" for number, step in enumerate(candidate["steps"], 1))
+    if candidate.get("level", "ui") == "ui":
+        evidence_lines = (f'- Video: `runs/{run_id}/{candidate["video"] or folder}`\n'
+                          f"- Screenshot: `runs/{run_id}/{folder}/evidence.png`")
+    else:  # below the UI the evidence is the exchange with the service
+        evidence_lines = f"- Request and response of the reproduction: `runs/{run_id}/{folder}/evidence.txt`"
     return f"""# {analysis.get("title") or candidate["title"]}
 
 | | |
@@ -149,8 +164,7 @@ def _ticket(candidate: dict, record: dict, run_id: str) -> str:
 
 ## Evidence
 
-- Video: `runs/{run_id}/{candidate["video"] or folder}`
-- Screenshot: `runs/{run_id}/{folder}/evidence.png`
+{evidence_lines}
 - Scenario, runnable on its own: `runs/{run_id}/{folder}/scenario.feature`
 - Full triage package: `runs/{run_id}/{folder}/report.md`
 
