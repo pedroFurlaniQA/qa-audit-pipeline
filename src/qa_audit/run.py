@@ -31,7 +31,9 @@ def run_pipeline(spec_path: Path, runs_dir: Path, chat: ChatFn, settings: Settin
     audit.record("pipeline", "run.started", mode=mode, spec=spec.path.name, spec_sha256=sha256_file(spec.path),
                  testdata_sha256=sha256_file(spec.testdata_path), model=settings.model_for(reviewer=False),
                  review_model=settings.model_for(reviewer=True), max_design_rounds=settings.max_design_rounds,
-                 max_automation_rounds=settings.max_automation_rounds, flake_runs=settings.flake_runs)
+                 max_automation_rounds=settings.max_automation_rounds, flake_runs=settings.flake_runs,
+                 max_output_attempts=settings.max_output_attempts, max_parallel=settings.max_parallel,
+                 call_timeout=settings.call_timeout)
     store.write("pipeline", "00-intake/spec.yaml", spec.path.read_text(encoding="utf-8"))
     with serve(spec.site) as base_url:
         ctx = Context(spec, settings, chat, audit, store, base_url)
