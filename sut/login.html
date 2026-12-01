@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Log in - Tessera Store</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Log in</h1>
+  <form id="login">
+    <label for="username">Username</label>
+    <input id="username" name="username" type="text" autocomplete="off">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="off">
+    <button type="submit">Log in</button>
+  </form>
+  <p id="error" class="error" role="alert"></p>
+  <p><a href="index.html">Home</a></p>
+  <script>
+    document.getElementById('login').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const user = document.getElementById('username').value;
+      const pass = document.getElementById('password').value;
+      if (user === 'demo' && pass === 'demo-password') {
+        sessionStorage.setItem('user', user);
+        location.href = 'account.html';
+      } else {
+        document.getElementById('error').textContent = 'Invalid username or password.';
+      }
+    });
+  </script>
+</body>
+</html>

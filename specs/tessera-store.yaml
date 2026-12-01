@@ -1,0 +1,37 @@
+# Input of a run: what must be true about the system under test, and where it lives.
+feature: Tessera Store
+system_under_test:
+  site: ../sut            # directory served on a local port for the run
+  pages:
+    home: /index.html
+    login: /login.html
+    account: /account.html
+    products: /products.html
+    shipping: /shipping.html
+test_data: tessera-store.testdata.yaml
+
+requirements:
+  - id: REQ-001
+    title: Registered users can log in
+    risk: high
+    acceptance_criteria:
+      - id: AC-001-1
+        text: With a valid username and password the user reaches the account page, which shows "You are logged in".
+      - id: AC-001-2
+        text: With a wrong password the user stays on the login page and sees "Invalid username or password".
+
+  - id: REQ-002
+    title: Products can be added to the cart
+    risk: medium
+    acceptance_criteria:
+      - id: AC-002-1
+        text: Adding the mechanical keyboard to an empty cart shows "Cart 1 item" on the products page.
+
+  - id: REQ-003
+    title: Shipping cost follows the free-shipping threshold
+    risk: high
+    acceptance_criteria:
+      - id: AC-003-1
+        text: An order subtotal below 100.00 pays flat shipping, shown as "Shipping $9.90".
+      - id: AC-003-2
+        text: An order subtotal of exactly 100.00 ships free, shown as "Shipping free".

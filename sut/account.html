@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Your account - Tessera Store</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Your account</h1>
+  <p id="status"></p>
+  <p><a href="index.html">Home</a></p>
+  <script>
+    const user = sessionStorage.getItem('user');
+    document.getElementById('status').textContent = user
+      ? 'You are logged in as ' + user + '.'
+      : 'You are not logged in.';
+  </script>
+</body>
+</html>

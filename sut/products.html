@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Products - Tessera Store</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Products</h1>
+  <p id="cart">Cart: 0 items</p>
+  <ul>
+    <li>Mechanical keyboard, $89.00
+      <button type="button" data-product="Mechanical keyboard" aria-label="Add Mechanical keyboard to cart">Add to cart</button></li>
+    <li>Wrist rest, $19.00
+      <button type="button" data-product="Wrist rest" aria-label="Add Wrist rest to cart">Add to cart</button></li>
+  </ul>
+  <p><a href="index.html">Home</a></p>
+  <script>
+    let count = 0;
+    for (const button of document.querySelectorAll('button[data-product]')) {
+      button.addEventListener('click', () => {
+        count += 1;
+        document.getElementById('cart').textContent = 'Cart: ' + count + (count === 1 ? ' item' : ' items');
+      });
+    }
+  </script>
+</body>
+</html>

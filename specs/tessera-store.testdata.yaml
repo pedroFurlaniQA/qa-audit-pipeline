@@ -1,0 +1,8 @@
+# Test data for the bundled demo store. These are throwaway demo values, not real credentials.
+# Scenarios and generated tests refer to entries as {{name}}; values listed under `secrets`
+# are never shown to a model and are redacted from the audit trail and the evidence.
+data:
+  standard_username: demo
+  standard_password: demo-password
+secrets:
+  - standard_password

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Shipping calculator - Tessera Store</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Shipping calculator</h1>
+  <p>Orders of $100.00 or more ship free. Smaller orders pay a flat $9.90.</p>
+  <label for="subtotal">Order subtotal</label>
+  <input id="subtotal" name="subtotal" type="text" inputmode="decimal" autocomplete="off">
+  <button type="button" id="calculate">Calculate shipping</button>
+  <p id="result" role="status"></p>
+  <p><a href="index.html">Home</a></p>
+  <script>
+    document.getElementById('calculate').addEventListener('click', () => {
+      const subtotal = Number(document.getElementById('subtotal').value);
+      // SEEDED DEFECT (kept on purpose so the pipeline has something real to find):
+      // the requirement says "100.00 or more", this compares with ">" and misses the boundary.
+      const free = subtotal > 100;
+      document.getElementById('result').textContent = 'Shipping: ' + (free ? 'free' : '$9.90');
+    });
+  </script>
+</body>
+</html>

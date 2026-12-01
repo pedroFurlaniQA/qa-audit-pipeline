@@ -1,0 +1,7 @@
+body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; line-height: 1.5; }
+nav a { margin-right: 16px; }
+label { display: block; margin-top: 12px; }
+input { padding: 6px; }
+button { margin-top: 12px; padding: 6px 12px; }
+.error { color: #b00020; }
+li { margin-bottom: 12px; }
