@@ -27,7 +27,7 @@ def make_janitor(ctx: Context):
         except Exception as exc:
             raise StageBlocked(JANITOR, f"cleanup failed: {type(exc).__name__}: {exc}") from exc
         report = {"run_tag": ctx.tag, "rows_created_by_the_run": created, "deleted": deleted}
-        ctx.store.write_json(JANITOR, "08-cleanup/cleanup.json", report)
+        ctx.store.write_json(JANITOR, "09-cleanup/cleanup.json", report)
         ctx.audit.record(JANITOR, "cleanup.done", created=sum(created.values()),
                          deleted=sum(rule["deleted"] for rule in deleted))
         return {"cleanup": report}
@@ -50,7 +50,7 @@ def make_cleanup_auditor(ctx: Context):
         verdict = "DIRTY" if findings else "CLEAN"
         audit = {"run_tag": ctx.tag, "verdict": verdict, "rows_before_the_run": baseline, "rows_after_cleanup": after,
                  "leftovers": leftovers, "findings": findings}
-        ctx.store.write_json(AUDITOR, "08-cleanup/audit.json", audit)
+        ctx.store.write_json(AUDITOR, "09-cleanup/audit.json", audit)
         ctx.audit.record(AUDITOR, "gate.cleanup", verdict=verdict, leftovers=leftovers)
         if findings:
             reason = ("test data was left in the database (" + "; ".join(findings)

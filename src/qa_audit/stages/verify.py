@@ -103,7 +103,7 @@ def junit_outcomes(xml_text: str) -> dict[str, bool]:
 
 def _run_suite(ctx: Context, folder: str, round_: int, run: int) -> tuple[dict[str, bool], str]:
     """Run the suite once. Returns the outcome per test and, if it could not run, why."""
-    report = f"07-verification/round-{round_}-run-{run}.xml"
+    report = f"08-verification/round-{round_}-run-{run}.xml"
     target = ctx.store.reserve(ACTOR, report)
     env = os.environ | {"SUT_BASE_URL": ctx.base_url, "QA_TESTDATA": str(ctx.spec.testdata_path),
                         "QA_FIELDS": str(ctx.spec.catalog.path), "QA_RUN_TAG": ctx.tag,
@@ -125,7 +125,7 @@ def _run_suite(ctx: Context, folder: str, round_: int, run: int) -> tuple[dict[s
 def make_verifier(ctx: Context):
     def automation_verifier(state: dict) -> dict:
         round_ = state["automation_round"]
-        folder = f"06-automation/round-{round_}"
+        folder = f"07-automation/round-{round_}"
         approved = sorted(decision["tc"] for decision in state["decisions"] if decision["automate"])
         secret_values = [ctx.spec.testdata[name] for name in ctx.spec.secrets]
         findings = static_findings(state["test_source"], approved, secret_values)
@@ -151,7 +151,7 @@ def make_verifier(ctx: Context):
         tests = {name: [outcomes.get(name, False) for outcomes in runs] for outcomes in runs[:1] for name in outcomes}
         verification = {"round": round_, "verdict": verdict, "static_review": "clean" if runs else "findings",
                         "runs": len(runs), "tests": tests, "findings": findings, "folder": folder, "file": TEST_FILE}
-        ctx.store.write_json(ACTOR, f"07-verification/round-{round_}.json", verification)
+        ctx.store.write_json(ACTOR, f"08-verification/round-{round_}.json", verification)
         ctx.audit.record(ACTOR, "gate.verification", round=round_, verdict=verdict,
                          rules=sorted({finding["rule"] for finding in findings}))
         if findings and round_ >= ctx.settings.max_automation_rounds:

@@ -14,7 +14,8 @@ ORDER = {"given": 0, "when": 1, "then": 2}
 MAX_STEPS = 12
 TC_TAG = re.compile(r"^@(TC-\d{3})$")
 QUOTED = re.compile(r'"([^"]+)"')
-TYPE_STEP = re.compile(r'I type "(.*?)" into the "(.+?)" field')
+FIRST_PERSON = re.compile(r"\b(I|[Mm]y|[Mm]e|[Ww]e|[Oo]ur)\b")
+TYPE_STEP = re.compile(r'the user types "(.*?)" into the "(.+?)" field')
 
 
 class GherkinError(ValueError):
@@ -140,6 +141,9 @@ def lint(feature: Feature, spec: Spec) -> list[dict]:
         for step in scenario.steps:
             if step.kind == "then" and not QUOTED.search(step.text):
                 add("G008", label, f'Then step has no quoted expected value, so it cannot be checked: "{step.text}"')
+            if FIRST_PERSON.search(QUOTED.sub('""', step.text)):
+                add("G013", label, f'write steps in the third person, about the user ("the user ..."), never "I ...": '
+                                   f'"{step.text}"')
             for name in spec.leaked_secrets(step.text):
                 add("G009", label, "a step contains a secret value; use the {{" + name + "}} placeholder instead")
             for name in spec.placeholders(step.text):

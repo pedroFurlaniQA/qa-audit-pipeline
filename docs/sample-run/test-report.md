@@ -1,29 +1,31 @@
 # Test report: Tessera Store
 
-Run `20261201-105615-60b1`. Spec `tessera-store.yaml`. Scenarios designed in round 1, executed manually in a real browser, each expected result re-judged blind by an independent checker.
+Run `20261201-111142-a157`. Spec `tessera-store.yaml`. Scenarios designed in round 1, executed manually in a real browser, each expected result re-judged blind by an independent checker.
 
 ## Summary
 
-| Scenarios | PASS | FAIL | DISPUTED | BLOCKED | INVALID EVIDENCE | Defects opened |
+| Scenarios | PASS | FAIL | DISPUTED | BLOCKED | INVALID EVIDENCE | Bug candidates |
 |---|---|---|---|---|---|---|
 | 6 | 5 | 1 | 0 | 0 | 0 | 1 |
 
 ## Results
 
-| Test case | Scenario | Requirement | Criteria | Executor | Independent check | Result | Defect |
+| Test case | Scenario | Requirement | Criteria | Executor | Independent check | Result | Bug candidate |
 |---|---|---|---|---|---|---|---|
 | TC-001 | Registered user logs in with valid credentials | REQ-001 | AC-001-1 | passed | CONFIRMED_PASS | **PASS** |  |
 | TC-002 | Login is rejected for a wrong password | REQ-001 | AC-001-2 | passed | CONFIRMED_PASS | **PASS** |  |
 | TC-003 | Adding a product updates the cart | REQ-002 | AC-002-1 | passed | CONFIRMED_PASS | **PASS** |  |
 | TC-004 | An order just below the threshold pays flat shipping | REQ-003 | AC-003-1 | passed | CONFIRMED_PASS | **PASS** |  |
-| TC-005 | An order of exactly the threshold ships free | REQ-003 | AC-003-2 | failed | CONFIRMED_FAIL | **FAIL** | DEF-001 |
+| TC-005 | An order of exactly the threshold ships free | REQ-003 | AC-003-2 | failed | CONFIRMED_FAIL | **FAIL** | BUG-001 |
 | TC-006 | A visitor creates a customer account | REQ-004 | AC-004-1 | passed | CONFIRMED_PASS | **PASS** |  |
 
-## Defects
+## Bug candidates
 
-| Defect | Severity | Requirement | Title | Report |
+A failed scenario is a suspicion, not a ticket. Each one is reproduced on video and packaged for a QA engineer to confirm or reject.
+
+| Candidate | Suggested severity | Requirement | Title | Package for triage |
 |---|---|---|---|---|
-| DEF-001 | High | REQ-003 | Shipping cost follows the free-shipping threshold: "An order of exactly the threshold ships free" fails | `04-report/defects/DEF-001.md` |
+| BUG-001 | High | REQ-003 | Shipping cost follows the free-shipping threshold: "An order of exactly the threshold ships free" fails | `05-bugs/BUG-001/report.md` |
 
 ## Needs human attention
 

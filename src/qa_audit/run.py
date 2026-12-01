@@ -19,8 +19,8 @@ from .routing import load_routing
 from .spec import Spec, load_spec
 
 DECISIONS = ("APPROVED", "CHANGES_REQUESTED")
-DECISION_FILE = "11-review/decision.json"
-PR_FILE = "10-pr/PR.md"
+DECISION_FILE = "13-review/decision.json"
+PR_FILE = "11-pr/PR.md"
 
 
 def _serve(spec: Spec):
@@ -78,6 +78,9 @@ def record_review(run_dir: Path, reviewer: str, decision: str, comment: str = ""
         raise ReviewRefused(f"the run is {summary['status']}, not {AWAITING_REVIEW}: {summary['blocked_reason']}")
     if (run_dir / DECISION_FILE).exists():
         raise ReviewRefused("this run already has a recorded decision; decisions are not rewritten")
+    if pending_triage(run_dir):
+        raise ReviewRefused(f"bug candidates {pending_triage(run_dir)} have not been triaged; "
+                            "confirm or reject each one with `python -m qa_audit triage` first")
     reviewer = reviewer.strip()
     if not reviewer or reviewer.lower() in AGENTS:
         raise ReviewRefused("the reviewer must be a named human, not an agent")
@@ -90,6 +93,103 @@ def record_review(run_dir: Path, reviewer: str, decision: str, comment: str = ""
               "reviewed": PR_FILE, "reviewed_sha256": sha256_file(run_dir / PR_FILE), "audit_head": audit.head}
     ArtifactStore(run_dir, audit).write_json("human-reviewer", DECISION_FILE, record)
     audit.record("human-reviewer", "review.recorded", decision=decision, reviewer=reviewer)
+    return record
+
+
+TRIAGE_DECISIONS = ("CONFIRMED", "REJECTED")
+REJECTION_REASONS = ("not-a-bug", "test-error", "requirement-unclear", "environment", "duplicate")
+SEVERITIES = ("High", "Medium", "Low")
+
+
+def bug_candidates(run_dir: Path) -> list[str]:
+    return sorted(path.name for path in (Path(run_dir) / "05-bugs").glob("BUG-*") if (path / "candidate.json").exists())
+
+
+def pending_triage(run_dir: Path) -> list[str]:
+    """Bug candidates a QA engineer has not confirmed or rejected yet."""
+    return [bug for bug in bug_candidates(run_dir) if not (Path(run_dir) / f"12-triage/{bug}.json").exists()]
+
+
+def _ticket(candidate: dict, record: dict, run_id: str) -> str:
+    analysis = candidate.get("analysis") or {}
+    folder = f'05-bugs/{candidate["id"]}'
+    steps = "\n".join(f"{number}. {step}" for number, step in enumerate(candidate["steps"], 1))
+    return f"""# {analysis.get("title") or candidate["title"]}
+
+| | |
+|---|---|
+| Ticket for | {candidate["id"]}, confirmed as a bug by {record["qa"]} |
+| Type | Bug |
+| Severity | {record["severity"]} |
+| Requirement | {candidate["requirement"]} / {", ".join(candidate["criteria"])} |
+| Found by | {candidate["tc"]}: {candidate["scenario"]} |
+| Reproduction | {candidate["reproduction"]} |
+| Labels | bug, severity-{record["severity"].lower()}, {candidate["requirement"]} |
+
+## Summary
+
+{analysis.get("summary") or candidate["title"]}
+
+## Steps to reproduce
+
+{steps}
+
+## Expected
+
+{candidate["expected"]}
+
+## Actual
+
+{candidate["actual_checker"]}
+
+## Evidence
+
+- Video: `runs/{run_id}/{candidate["video"] or folder}`
+- Screenshot: `runs/{run_id}/{folder}/evidence.png`
+- Scenario, runnable on its own: `runs/{run_id}/{folder}/scenario.feature`
+- Full triage package: `runs/{run_id}/{folder}/report.md`
+
+## Triage note
+
+{record["comment"] or "No comment."}
+"""
+
+
+def record_triage(run_dir: Path, bug: str, qa: str, decision: str, reason: str = "", severity: str = "",
+                  comment: str = "") -> dict:
+    """Record a QA engineer's decision on a bug candidate. A confirmed candidate gets a ticket."""
+    run_dir = Path(run_dir)
+    problems = verify_run(run_dir)
+    if problems:
+        raise ReviewRefused("the run failed the integrity check and cannot be triaged:\n  " + "\n  ".join(problems))
+    if bug not in bug_candidates(run_dir):
+        raise ReviewRefused(f"{bug} is not a bug candidate of this run; candidates: {bug_candidates(run_dir) or 'none'}")
+    if bug not in pending_triage(run_dir):
+        raise ReviewRefused(f"{bug} already has a recorded decision; decisions are not rewritten")
+    qa = qa.strip()
+    if not qa or qa.lower() in AGENTS:
+        raise ReviewRefused("triage must be done by a named human, not an agent")
+    if decision not in TRIAGE_DECISIONS:
+        raise ReviewRefused(f"the decision must be one of {TRIAGE_DECISIONS}")
+    candidate = json.loads((run_dir / f"05-bugs/{bug}/candidate.json").read_text(encoding="utf-8"))
+    if decision == "REJECTED":
+        if reason not in REJECTION_REASONS or not comment.strip():
+            raise ReviewRefused(f"rejecting needs a reason, one of {REJECTION_REASONS}, and a comment explaining it")
+    else:
+        reason, severity = "", severity or candidate["severity"]
+        if severity not in SEVERITIES:
+            raise ReviewRefused(f"the severity must be one of {SEVERITIES}")
+    audit = AuditLog(run_dir / AUDIT_FILE)
+    store = ArtifactStore(run_dir, audit)
+    record = {"run_id": audit.run_id, "bug": bug, "decision": decision, "qa": qa, "reason": reason,
+              "severity": severity if decision == "CONFIRMED" else "", "comment": comment.strip(),
+              "reviewed": f"05-bugs/{bug}/report.md", "reviewed_sha256": sha256_file(run_dir / f"05-bugs/{bug}/report.md"),
+              "ticket": f"12-triage/{bug}-ticket.md" if decision == "CONFIRMED" else ""}
+    store.write_json("qa-triage", f"12-triage/{bug}.json", record)
+    audit.record("qa-triage", "triage.recorded", bug=bug, decision=decision, qa=qa, reason=reason)
+    if decision == "CONFIRMED":
+        store.write("ticket-writer", record["ticket"], _ticket(candidate, record, audit.run_id))
+        audit.record("ticket-writer", "ticket.created", bug=bug, ticket=record["ticket"], severity=severity)
     return record
 
 

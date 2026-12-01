@@ -9,13 +9,14 @@ Rules, all of them enforced by an automatic gate:
 - Use only: Feature, Scenario, Given, When, Then, And, But. No Background, Scenario Outline, tables or doc strings.
 - Before each Scenario put one tag line: a unique test case id (@TC-001, @TC-002, ...), the requirement (@REQ-...)
   and every acceptance criterion the scenario verifies (@AC-...). Every acceptance criterion must be covered.
+- Write every step in the third person, describing what the user does and sees: "the user ...". Never "I", "my" or "we".
 - One behaviour per scenario. Steps go Given, When, Then, without going back. At most 12 steps.
 - Every Given and When step is exactly one user action, in one of these forms:
-    I am on the "<page name>" page
-    I type "<text>" into the "<field label>" field
-    I click the "<visible name>" button        (or link)
+    the user is on the "<page name>" page
+    the user types "<text>" into the "<field label>" field
+    the user clicks the "<visible name>" button        (or link)
 - Every Then step is one observable result with the expected value in double quotes, in one of these forms:
-    I should see "<text>"        I should not see "<text>"        the URL should contain "<text>"
+    the user should see "<text>"        the user should not see "<text>"        the URL should contain "<text>"
 - Never write a test-data value. Use its placeholder, such as {{standard_password}}, exactly as listed.
 - Never invent personal data (names, emails, phones, documents) and never use real data. When a step types into
   a field listed under "generated_fields", type its placeholder, such as {{fake.customer_email}}. To assert a

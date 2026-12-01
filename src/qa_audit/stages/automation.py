@@ -111,7 +111,7 @@ def make_engineer(ctx: Context):
         ]
         payload = {"scenarios": scenarios, "feedback": state.get("verification", {}).get("findings", [])}
         source = ctx.ask(ACTOR, SYSTEM, payload, _python_source)
-        folder = f"06-automation/round-{round_}"
+        folder = f"07-automation/round-{round_}"
         ctx.store.write("pipeline", f"{folder}/conftest.py", CONFTEST)
         ctx.store.write("pipeline", f"{folder}/pytest.ini", PYTEST_INI)
         ctx.store.write(ACTOR, f"{folder}/{TEST_FILE}", source + "\n")

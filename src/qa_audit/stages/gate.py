@@ -10,13 +10,13 @@ ACTOR = "automation-gate"
 # reason code -> what it means and what unblocks it
 REASONS = {
     "ELIGIBLE": "passed manually and the pass was confirmed by the independent check",
-    "OPEN_DEFECT": "the scenario fails against the current build; automate once the defect is fixed",
+    "SUSPECTED_BUG": "the scenario fails against the current build and is a bug candidate awaiting triage; automate once it is settled",
     "DISPUTED_RESULT": "executor and checker disagree; a human must settle the result first",
     "EXECUTION_BLOCKED": "the manual execution did not complete; there is no checked behaviour to automate",
     "INVALID_EVIDENCE": "evidence is missing; the manual result cannot be trusted",
     "MANUAL_ONLY": "tagged @manual: needs human judgement and stays a manual test",
 }
-_BY_RESULT = {"PASS": "ELIGIBLE", "FAIL": "OPEN_DEFECT", "DISPUTED": "DISPUTED_RESULT",
+_BY_RESULT = {"PASS": "ELIGIBLE", "FAIL": "SUSPECTED_BUG", "DISPUTED": "DISPUTED_RESULT",
               "BLOCKED": "EXECUTION_BLOCKED", "INVALID EVIDENCE": "INVALID_EVIDENCE"}
 
 
@@ -28,7 +28,7 @@ def decide(result: dict) -> dict:
 def make_gate(ctx: Context):
     def automation_gate(state: dict) -> dict:
         decisions = [decide(result) for result in state["report"]["results"]]
-        ctx.store.write_json(ACTOR, "05-gate/decisions.json", {"policy": REASONS, "decisions": decisions})
+        ctx.store.write_json(ACTOR, "06-gate/decisions.json", {"policy": REASONS, "decisions": decisions})
         for decision in decisions:
             ctx.audit.record(ACTOR, "gate.automation", tc=decision["tc"], automate=decision["automate"],
                              reason=decision["reason"])

@@ -30,6 +30,9 @@ routing:
   execution-checker:
     tier: standard
     why: The independent judgement on every result. Deliberately a different model from the executor.
+  bug-analyst:
+    tier: standard
+    why: Rare calls, one per failed scenario. It writes a hypothesis that a QA engineer judges; the facts in the bug report are computed.
   automation-engineer:
     tier: standard
     why: Code generation from recorded actions; the output is statically reviewed and executed before it counts.

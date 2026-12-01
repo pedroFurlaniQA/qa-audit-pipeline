@@ -76,24 +76,35 @@ def ref_of(observation: str, name: str) -> int | None:
 class Browser:
     """Use as a context manager. Every request outside `allowed_hosts` is aborted."""
 
-    def __init__(self, allowed_hosts: Sequence[str], headless: bool = True, timeout_ms: int = 5000):
+    def __init__(self, allowed_hosts: Sequence[str], headless: bool = True, timeout_ms: int = 5000,
+                 video_dir: Path | None = None, slow_mo: int = 0):
         self.allowed_hosts = tuple(allowed_hosts)
         self.headless = headless
         self.timeout_ms = timeout_ms
+        self.video_dir = video_dir  # record the session as a video into this directory
+        self.slow_mo = slow_mo  # milliseconds between actions, so a recording can be followed by eye
+        self.video_path: Path | None = None  # set when the session closes
         self._blocked: list[str] = []
 
     def __enter__(self) -> "Browser":
         self._playwright = sync_playwright().start()
-        self._browser = self._playwright.chromium.launch(headless=self.headless)
-        context = self._browser.new_context()
-        context.route("**/*", self._guard)
-        self.page = context.new_page()
+        self._browser = self._playwright.chromium.launch(headless=self.headless, slow_mo=self.slow_mo)
+        size = {"width": 1280, "height": 720}
+        options = {"record_video_dir": str(self.video_dir), "record_video_size": size, "viewport": size}
+        self._context = self._browser.new_context(**(options if self.video_dir else {}))
+        self._context.route("**/*", self._guard)
+        self.page = self._context.new_page()
         self.page.set_default_timeout(self.timeout_ms)
         return self
 
     def __exit__(self, *exc) -> None:
-        self._browser.close()
-        self._playwright.stop()
+        try:
+            self._context.close()  # the video file is complete only after the context is closed
+            if self.video_dir and self.page.video:
+                self.video_path = Path(self.page.video.path())
+        finally:
+            self._browser.close()
+            self._playwright.stop()
 
     def _guard(self, route) -> None:
         url = route.request.url

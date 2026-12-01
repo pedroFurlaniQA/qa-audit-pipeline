@@ -2,10 +2,13 @@
 
 A QA process run by agents and built to be audited. From a set of requirements it designs
 Gherkin scenarios, executes them by hand in a real browser, has a second agent re-judge every
-result blind, publishes a test report with defects, decides what may be automated, writes and
-verifies the automated tests, and stops at a pull request package that only a human can approve.
-Before it stops, it deletes the test data it created in the database, proves the database is
-clean, and reports what every model call cost and which agent could run on a cheaper model.
+result blind, and publishes a test report. A scenario that fails becomes a bug candidate:
+it is reproduced on video and packaged with a report and the scenario, so a QA engineer can
+decide whether it is really a bug before any ticket exists. Then the pipeline decides what may
+be automated, writes and verifies the automated tests, and stops at a pull request package
+that only a human can approve. Before it stops, it deletes the test data it created in the
+database, proves the database is clean, and reports what every model call cost and which agent
+could run on a cheaper model.
 
 Each agent has one job, can write in one place, and has its work checked by someone else.
 Everything that happens is recorded in a hash-chained audit trail, so a run can be verified
@@ -23,19 +26,24 @@ flowchart TD
     E1 --> C[3. execution-checker<br/>blind re-judgement from evidence]
     E2 --> C
     E3 --> C
-    C --> R[4. test-reporter<br/>report, defects, coverage]
-    R --> G{5. automation-gate<br/>policy per scenario}
-    G -- eligible --> A[6. automation-engineer<br/>pytest + Playwright]
-    A --> V{7. automation-verifier<br/>static review, then 3 runs}
+    C --> R[4. test-reporter<br/>report, bug candidates, coverage]
+    R --> BG[5. bug-reproducer + bug-analyst<br/>video, report and scenario<br/>for each failed scenario]
+    BG --> G{6. automation-gate<br/>policy per scenario}
+    G -- eligible --> A[7. automation-engineer<br/>pytest + Playwright]
+    A --> V{8. automation-verifier<br/>static review, then 3 runs}
     V -- findings --> A
-    V -- verified --> J[8. test-data-janitor<br/>deletes the run's rows]
+    V -- verified --> J[9. test-data-janitor<br/>deletes the run's rows]
     G -- nothing eligible --> J
     DG -. limit reached .-> J
     V -. limit reached .-> J
     J --> CA{cleanup-auditor<br/>database back to baseline?}
-    CA --> CO[9. cost-auditor<br/>tokens, cost, routing advice]
-    CO -- all controls passed --> P[10. pr-builder<br/>pull request package]
-    P --> H([11. human reviewer<br/>approve or request changes])
+    CA --> CO[10. cost-auditor<br/>tokens, cost, routing advice]
+    CO -- all controls passed --> P[11. pr-builder<br/>pull request package]
+    P --> T{{12. QA triage<br/>is each bug candidate a real bug?}}
+    BG -. triage package .-> T
+    T -- confirmed --> TK[ticket-writer<br/>ticket ready to file]
+    T -- rejected, with a reason --> H
+    TK --> H([13. human reviewer<br/>approve or request changes])
     CO -. "anything blocked, data left behind or budget spent" .-> B([BLOCKED])
 ```
 
@@ -51,17 +59,21 @@ still removes its test data and still shows what it spent.
 |   | `design-gate` | rules | Lints the Gherkin; requires every acceptance criterion to be covered | |
 | 2 | `manual-executor` | LLM | Executes one scenario step by step in a real browser, saving a screenshot and a page snapshot per step. One instance per scenario, in parallel | `execution-checker` |
 | 3 | `execution-checker` | LLM | Re-judges every expected result from the evidence alone, without seeing the executor's verdict | |
-| 4 | `test-reporter` | rules | Computes the test report, the defect reports and requirement coverage | human |
-| 5 | `automation-gate` | rules | Decides per scenario whether automation may start, with a reason code | human |
-| 6 | `automation-engineer` | LLM | Writes the automated tests from the actions that were really performed | `automation-verifier` |
-| 7 | `automation-verifier` | rules | Statically reviews the generated code, then runs it three times in a row | |
-| 8 | `test-data-janitor` | rules | Deletes from the database the rows this run created | `cleanup-auditor` |
+| 4 | `test-reporter` | rules | Computes the test report, the list of bug candidates and requirement coverage | human |
+| 5 | `bug-reproducer` | rules | Replays each failed scenario in a clean browser session, recording a video, and assembles the triage package | `execution-checker` judges the reproduction |
+|   | `bug-analyst` | LLM | Writes an assessment of each candidate: what kind of problem it looks like, and what to check | `qa-triage` |
+| 6 | `automation-gate` | rules | Decides per scenario whether automation may start, with a reason code | human |
+| 7 | `automation-engineer` | LLM | Writes the automated tests from the actions that were really performed | `automation-verifier` |
+| 8 | `automation-verifier` | rules | Statically reviews the generated code, then runs it three times in a row | |
+| 9 | `test-data-janitor` | rules | Deletes from the database the rows this run created | `cleanup-auditor` |
 |   | `cleanup-auditor` | rules | Checks through a read-only connection that nothing from the run is left and every table is back to its size | |
-| 9 | `cost-auditor` | rules | Reports tokens and cost per agent, what the routing saved, what was spent on rework, and which tier to trial | human |
-| 10 | `pr-builder` | rules | Assembles the pull request description: results, traceability, open defects, cleanup, cost, checklist | human |
-| 11 | `human-reviewer` | a person | Reviews the pull request and records the decision | |
+| 10 | `cost-auditor` | rules | Reports tokens and cost per agent, what the routing saved, what was spent on rework, and which tier to trial | human |
+| 11 | `pr-builder` | rules | Assembles the pull request description: results, traceability, bug candidates, cleanup, cost, checklist | human |
+| 12 | `qa-triage` | a person | Watches the video, reads the report and decides whether each bug candidate is a real bug | |
+|    | `ticket-writer` | rules | Writes the ticket for a candidate the QA confirmed | |
+| 13 | `human-reviewer` | a person | Reviews the pull request and records the decision | |
 
-Four agents use a model, each on the model the QA assigned to it in `config/model-routing.yaml`. The rest are deterministic on purpose: a report, a gate or a
+Five agents use a model, each on the model the QA assigned to it in `config/model-routing.yaml`. The rest are deterministic on purpose: a report, a gate or a
 verification that an auditor relies on should give the same answer for the same input, and
 should not be able to state something the evidence does not support.
 
@@ -131,7 +143,7 @@ test_data: tessera-store.testdata.yaml
 requirements:
   - id: REQ-003
     title: Shipping cost follows the free-shipping threshold
-    risk: high                 # becomes the severity of any defect against it
+    risk: high                 # becomes the suggested severity of any bug found against it
     acceptance_criteria:
       - id: AC-003-2
         text: An order subtotal of exactly 100.00 ships free, shown as "Shipping free".
@@ -143,6 +155,7 @@ The QA's obligations here:
   "shipping works correctly" cannot. The checker can only confirm what the criterion lets it see.
 - **Name the boundaries.** The seeded defect in this repo is only found because AC-003-2 says
   *exactly 100.00*. Agents test what the criteria imply; they do not invent business rules.
+  The same criterion is what the QA compares a bug candidate against during triage.
 - **Assign risk honestly.** `high`, `medium` or `low` sets the severity of every defect raised
   against the requirement, and is what a reviewer sorts the open defects by.
 - **List the pages.** Navigation is by page name only, so an agent cannot be steered to a URL
@@ -180,12 +193,17 @@ into code), and they are written into the designer's prompt in `stages/design.py
 
 | Kind | Sentence | Becomes in the automated test |
 |------|----------|-------------------------------|
-| Given / When | `I am on the "<page name>" page` | `page.goto(f"{base_url}/...")` |
-| Given / When | `I type "<text>" into the "<field label>" field` | `page.get_by_label(...).fill(...)` |
-| Given / When | `I click the "<visible name>" button` (or link) | `page.get_by_role(...).click()` |
-| Then | `I should see "<text>"` | `expect(page.get_by_text(...)).to_be_visible()` |
-| Then | `I should not see "<text>"` | `expect(...).not_to_be_visible()` |
+| Given / When | `the user is on the "<page name>" page` | `page.goto(f"{base_url}/...")` |
+| Given / When | `the user types "<text>" into the "<field label>" field` | `page.get_by_label(...).fill(...)` |
+| Given / When | `the user clicks the "<visible name>" button` (or link) | `page.get_by_role(...).click()` |
+| Then | `the user should see "<text>"` | `expect(page.get_by_text(...)).to_be_visible()` |
+| Then | `the user should not see "<text>"` | `expect(...).not_to_be_visible()` |
 | Then | `the URL should contain "<text>"` | `expect(page).to_have_url(re.compile(...))` |
+
+Steps are always written in the third person, about the user: "the user clicks", never
+"I click". A scenario describes behaviour of the product from the user's side, not the
+tester's own actions, and it has to read the same whoever executes it. Rule G013 rejects a
+step that contains "I", "my", "me", "we" or "our" outside a quoted value.
 
 A small vocabulary is deliberate: every step stays executable by hand and by code, and every
 Then step carries a quoted value that the checker and the assertion can compare exactly. To
@@ -211,6 +229,8 @@ designer as feedback for the next round.
 | G009 | A step contains a secret value instead of its placeholder |
 | G010 | A step uses a placeholder that is not in the test data |
 | G011 | An acceptance criterion is not covered by any scenario |
+| G012 | A step types a hand-written value into a field the catalog says is generated |
+| G013 | A step is written in the first person ("I click") instead of the third ("the user clicks") |
 
 To add a rule: add a check to `gherkin.lint` with a new id, and add a case to the
 parametrised test in `tests/test_gherkin.py` that breaks only that rule. A rule without a test
@@ -224,7 +244,7 @@ it the same way every time and records a reason code for every scenario.
 | Reason | Automated | Meaning | What unblocks it |
 |--------|-----------|---------|------------------|
 | `ELIGIBLE` | yes | Passed manually, confirmed by the independent check | |
-| `OPEN_DEFECT` | no | Fails against the current build | Fix the defect and rerun |
+| `SUSPECTED_BUG` | no | Fails against the current build; a bug candidate awaiting triage | The bug is fixed, or the scenario is corrected, and the run is repeated |
 | `DISPUTED_RESULT` | no | Executor and checker disagree | A human settles the result |
 | `EXECUTION_BLOCKED` | no | The execution did not complete | Fix the environment or the scenario |
 | `INVALID_EVIDENCE` | no | Evidence is missing | Rerun |
@@ -409,7 +429,7 @@ How to choose a tier for a task:
 
 Every model call is metered when it happens (agent, model, tokens, cost, accepted or rejected)
 and written to the audit trail. After the run the `cost-auditor` writes
-`09-cost/cost-report.md` and `09-cost/usage.json`:
+`10-cost/cost-report.md` and `10-cost/usage.json`:
 
 | What it reports | Why it matters |
 |-----------------|----------------|
@@ -428,12 +448,13 @@ From the bundled offline run (token counts are estimates in offline mode):
 
 | Agent | Tier | Calls | Cost | Share | Recommendation |
 |-------|------|-------|------|-------|----------------|
-| test-designer | premium | 1 | $0.0504 | 54% | DOWNGRADE CANDIDATE |
-| manual-executor | economy | 29 | $0.0142 | 15% | KEEP |
-| execution-checker | standard | 8 | $0.0076 | 8% | DOWNGRADE CANDIDATE |
-| automation-engineer | standard | 1 | $0.0203 | 22% | DOWNGRADE CANDIDATE |
+| test-designer | premium | 1 | $0.0548 | 53% | DOWNGRADE CANDIDATE |
+| manual-executor | economy | 29 | $0.0142 | 14% | KEEP |
+| execution-checker | standard | 9 | $0.0088 | 8% | DOWNGRADE CANDIDATE |
+| bug-analyst | standard | 1 | $0.0047 | 5% | DOWNGRADE CANDIDATE |
+| automation-engineer | standard | 1 | $0.0211 | 20% | DOWNGRADE CANDIDATE |
 
-39 calls, $0.0925, 77% less than the same calls with every agent on the premium tier.
+41 calls, $0.1036, 77% less than the same calls with every agent on the premium tier.
 
 A recommendation is a prompt for a trial, not a change. Only a person edits the routing file,
 and one clean run is not enough evidence to move a tier: change one agent at a time and compare
@@ -469,7 +490,7 @@ system_under_test:
 | Stays (in the run directory and the project) | Goes (from the database) |
 |----------------------------------------------|--------------------------|
 | Scenarios, screenshots and page snapshots | Every row created by the manual execution |
-| Test report, defect reports, traceability | Every row created by the automated test runs |
+| Test report, bug packages with their videos, traceability | Every row created by the automated test runs and by bug reproductions |
 | The automated tests and their results | Rows created as a side effect, such as queued emails |
 | The audit trail, with what was created and deleted per table | |
 
@@ -500,6 +521,7 @@ model, and running it with `--inject` proves the controls fire on this setup too
 - [ ] Every page an agent needs is listed under `pages`, and nothing else
 - [ ] Test data uses dedicated test accounts; every sensitive value is listed under `secrets`
 - [ ] Scenarios that need human judgement are planned as `@manual`
+- [ ] Someone is named to triage bug candidates after each run; the pull request cannot be approved until they do
 - [ ] Gate rules, automation policy and static review rules have been read and agreed by the team
 - [ ] Any new fixture or import the tests need has been added to the harness by a person
 - [ ] Loop limits are set in `.env`
@@ -522,35 +544,109 @@ model, and running it with `--inject` proves the controls fire on this setup too
 | Delete the run's test data and verify the database | monitors | do (rules) | |
 | Write scenarios, execute, check, write tests | monitors | do | |
 | Compute report, gate decisions, verification, PR package | monitors | do (rules) | |
-| Triage defects and settle disputed results | owns | | consulted |
+| Decide whether each bug candidate is a real bug | owns | prepare the package | |
+| File the ticket of a confirmed bug in the tracker | owns | write the ticket | |
+| Settle disputed results | owns | | consulted |
 | Approve or request changes on the pull request | | never | owns |
 | Change a rule after a run, and rerun | owns | | informed |
 
 ## What a run produces
 
 ```
-runs/20261201-104652-4116/
+runs/20261201-111142-a157/
   00-intake/                        spec.yaml, model-routing.yaml (the rules this run was held to),
                                     db-baseline.json, field-coverage.json, field-proposals.yaml (if gaps)
   01-design/round-1/                feature.feature, review.json (gate verdict and findings)
   02-manual/TC-001/                 execution.json, step-01.png, step-01.txt, ... per step
   03-check/TC-001.json              the independent judgement of each expected result
-  04-report/                        test-report.md, test-report.json, defects/DEF-001.md
-  05-gate/decisions.json            automate or not, per scenario, with the reason
-  06-automation/round-1/            test_scenarios.py (agent), conftest.py + pytest.ini (harness)
-  07-verification/                  round-1.json, one JUnit XML per run
-  08-cleanup/                       cleanup.json (rows created and deleted), audit.json (database verified)
-  09-cost/                          cost-report.md, usage.json (every model call)
-  10-pr/PR.md                       what the human reviews
-  11-review/decision.json           the human decision
+  04-report/                        test-report.md, test-report.json
+  05-bugs/BUG-001/                  reproduction.webm (video), report.md, scenario.feature,
+                                    reproduction.json, evidence.png, evidence.txt, analysis.json, candidate.json
+  06-gate/decisions.json            automate or not, per scenario, with the reason
+  07-automation/round-1/            test_scenarios.py (agent), conftest.py + pytest.ini (harness)
+  08-verification/                  round-1.json, one JUnit XML per run
+  09-cleanup/                       cleanup.json (rows created and deleted), audit.json (database verified)
+  10-cost/                          cost-report.md, usage.json (every model call)
+  11-pr/PR.md                       what the human reviews
+  12-triage/                        BUG-001.json (the QA's decision), BUG-001-ticket.md (if confirmed)
+  13-review/decision.json           the human decision on the pull request
   audit.jsonl                       every event, hash-chained, with the SHA-256 of every file above
   summary.json
 ```
 
 A real run is in [docs/sample-run](docs/sample-run): the [pull request](docs/sample-run/PR.md),
-the [test report](docs/sample-run/test-report.md), the [defect](docs/sample-run/DEF-001.md), the
-[generated tests](docs/sample-run/test_scenarios.py), the [cost report](docs/sample-run/cost-report.md)
-and the [cleanup audit](docs/sample-run/cleanup-audit.json).
+the [test report](docs/sample-run/test-report.md), the bug package
+([report](docs/sample-run/BUG-001-report.md), [video](docs/sample-run/BUG-001-reproduction.webm),
+[scenario](docs/sample-run/BUG-001-scenario.feature)) and the [ticket](docs/sample-run/BUG-001-ticket.md)
+created when it was confirmed, the [generated tests](docs/sample-run/test_scenarios.py), the
+[cost report](docs/sample-run/cost-report.md) and the [cleanup audit](docs/sample-run/cleanup-audit.json).
+
+## When a scenario fails: from suspicion to ticket
+
+A failed scenario is not a bug yet. The product may be wrong, but so may the scenario, the
+requirement or the environment, and a tracker full of tickets that turn out to be test errors
+costs more than it saves. So the agents never file anything. They prepare the case, and a QA
+engineer decides.
+
+```mermaid
+flowchart LR
+    F[Scenario fails and the<br/>blind checker confirms it] --> RP[bug-reproducer<br/>replays the recorded steps<br/>in a clean session, on video]
+    RP --> CK{execution-checker<br/>judges the new evidence}
+    CK --> AN[bug-analyst<br/>what kind of problem<br/>this looks like]
+    AN --> PK[/Triage package<br/>video + report + scenario/]
+    PK --> QA{QA engineer:<br/>is it really a bug?}
+    QA -- confirm --> TK[ticket-writer<br/>ticket ready to file]
+    QA -- reject, with a reason --> NT[No ticket.<br/>The scenario or the<br/>requirement gets corrected]
+    TK --> RV([pull request review can proceed])
+    NT --> RV
+```
+
+What the QA receives for each candidate, in `05-bugs/BUG-001/`:
+
+| File | What it is | Produced by |
+|------|------------|-------------|
+| `reproduction.webm` | Video of the failure happening again, from a fresh browser session with new test data, slowed down enough to follow | `bug-reproducer`, by replaying the recorded actions |
+| `report.md` | One page to decide from: what to watch, the scenario, expected (the acceptance criterion), actual, the reproduction log, the analyst's assessment, steps to reproduce by hand, and the two commands | `bug-reproducer` assembles it |
+| `scenario.feature` | The failing scenario alone, as a feature file that can be run again | `bug-reproducer` |
+| `reproduction.json`, `evidence.png`, `evidence.txt` | The outcome of the replay and what the page showed at the failing step | `bug-reproducer`; the outcome is judged by `execution-checker` |
+| `analysis.json` | Suggested title, summary, classification, confidence and questions to check | `bug-analyst` (LLM) |
+
+Three things keep the package trustworthy:
+
+- **"Reproduced" is not an opinion.** The reproducer replays the exact actions from the
+  execution record, and the independent checker judges the new evidence. The outcome is
+  `REPRODUCED`, `NOT_REPRODUCED` (treat as intermittent) or `REPLAY_FAILED`.
+- **Facts and the model's view are separated.** Everything in the report up to the section
+  "Analyst's assessment" is computed from the execution and the evidence. The assessment is
+  labelled as a hypothesis, and if the analyst gives no valid answer the package is produced
+  without it.
+- **The analyst classifies, it does not decide.** Its classification is one of
+  `PRODUCT_DEFECT`, `TEST_OR_SCENARIO_ERROR`, `REQUIREMENT_AMBIGUITY` or `ENVIRONMENT_OR_DATA`,
+  and its prompt tells it to compare the scenario with the acceptance criterion first.
+
+The QA's decision:
+
+```
+python -m qa_audit triage runs/<run id> BUG-001 --confirm --qa "Your Name" --severity High --comment "Off by one at the threshold."
+python -m qa_audit triage runs/<run id> BUG-001 --reject --reason test-error --qa "Your Name" --comment "The threshold changed to 150; the scenario is out of date."
+```
+
+| Decision | Requires | What happens |
+|----------|----------|--------------|
+| `--confirm` | A named person. Severity is optional and defaults to the one suggested from the requirement's risk | The decision is recorded in the audit trail and `12-triage/BUG-001-ticket.md` is written: title, severity, labels, steps to reproduce, expected, actual, links to the video and the evidence |
+| `--reject --reason not-a-bug` | A comment explaining why | No ticket. The behaviour is accepted as intended |
+| `--reject --reason test-error` | A comment | No ticket. The scenario is wrong and has to be corrected |
+| `--reject --reason requirement-unclear` | A comment | No ticket. The requirement goes back to its owner |
+| `--reject --reason environment` | A comment | No ticket. The failure came from data or infrastructure |
+| `--reject --reason duplicate` | A comment naming the existing ticket | No ticket |
+
+Either way the scenario stays out of automation (`SUSPECTED_BUG`) until the cause is fixed and
+the run is repeated. Triage is refused for an agent's name, for a run that fails the integrity
+check, and for a candidate that already has a decision. The pull request cannot be approved
+while any candidate is untriaged.
+
+The ticket is a Markdown file, not an entry in a tracker: the pipeline does not hold tracker
+credentials. The command prints how to file it, for example with `gh issue create --body-file`.
 
 ## What happens when an agent gets it wrong
 
@@ -560,7 +656,11 @@ can make an agent misbehave. These are real runs:
 
 | Situation | Control that catches it | Outcome |
 |-----------|------------------------|---------|
-| The product is wrong (seeded boundary defect) | Manual execution, confirmed by the blind check | `DEF-001` opened with evidence; TC-005 is held back from automation (`OPEN_DEFECT`) |
+| The product is wrong (seeded boundary defect) | Manual execution, confirmed by the blind check, then reproduced on video | `BUG-001` packaged for triage; TC-005 is held back from automation (`SUSPECTED_BUG`); a ticket exists only after a QA confirms |
+| A failure does not happen again in a clean session | Bug reproducer, judged by the checker | The candidate is marked `NOT_REPRODUCED` and the analyst is told not to call it a product defect with confidence |
+| The bug analyst returns nothing usable | Output validation | The package is produced without the assessment; video, report and scenario are complete without it |
+| Someone tries to approve the pull request with an undecided bug candidate | Review gate | `review` is refused until every candidate is confirmed or rejected |
+| A scenario is written in the first person ("I click") | Design gate, rule G013 | Round rejected; the designer rewrites it as "the user clicks" |
 | Designer leaves an acceptance criterion untested (`--inject missing-coverage`) | Design gate, rule G011 | Round 1 rejected, designer revises with the findings, round 2 approved |
 | Executor reports a failing check as passed (`--inject false-pass`) | Execution checker disagrees from the evidence | TC-005 becomes `DISPUTED`, goes to "needs human attention", is not automated |
 | Engineer writes tests with no assertions (`--inject weak-test`) | Static review, rule A005, before anything is executed | Round 1 rejected without being run, round 2 verified |
@@ -627,7 +727,9 @@ edited, removed or added.
 
 **6. Human sign-off.** `review` first runs the same integrity check, refuses blocked runs,
 agents as reviewers and a second decision, and records the hash of the exact `PR.md` that was
-approved.
+approved. It is also refused while a bug candidate is waiting for triage. Triage has the same
+protections: a named person, an intact run, one decision per candidate, and the hash of the
+report that was read.
 
 **Spending.** Before every model call the run's cost so far is compared with the budget in
 the routing file. At the budget, calls are refused with `guardrail.budget_exceeded`, and the
@@ -651,13 +753,16 @@ The full catalog, with where each control is enforced and the test that proves i
 
 ## Status
 
-Verified, with 98 tests passing:
+Verified, with 108 tests passing:
 
 - the complete pipeline in offline mode: a real Chromium, a real SQLite database behind the
   system under test, real screenshots and snapshots, real pytest runs of the generated tests,
   and every situation in the table above
 - every lint rule of the design gate and every rule of the static review
 - the audit trail: tampering, deletion, unrecorded files, write permissions, write-once, redaction
+- bug candidates: a real WebM video of the reproduction, the standalone scenario, the report
+  with facts before the model's assessment; confirm creates a ticket, reject needs a reason and
+  creates none; no review while a candidate is untriaged
 - test data: generated values are reproducible and tagged; after a run the database holds only
   what it held before; an undeclared table blocks the run; a blocked run still cleans up
 - cost: every call is metered and attributed to the model the routing file assigns; totals,
@@ -675,6 +780,7 @@ Not verified yet:
   token, and the prices in the bundled routing file are illustrative. The cost figures in this
   README show how the report works, not what a run costs.
 - Databases other than SQLite.
+- Filing the ticket in a real tracker. The ticket is written as a file; nothing is sent anywhere.
 
 ## Quickstart
 
@@ -693,10 +799,11 @@ python -m qa_audit run specs/tessera-store.yaml --offline
 python -m qa_audit run specs/tessera-store.yaml --offline --inject false-pass --inject weak-test
 ```
 
-Check a run and record the review (the run id is printed at the end of `run`):
+Check a run, triage its bug candidates and record the review (the run id is printed at the end of `run`):
 
 ```
 python -m qa_audit verify runs/<run id>
+python -m qa_audit triage runs/<run id> BUG-001 --confirm --qa "Your Name"
 python -m qa_audit review runs/<run id> --approve --reviewer "Your Name"
 python -m qa_audit review runs/<run id> --request-changes --reviewer "Your Name" --comment "TC-002 should also check the field is cleared"
 ```
@@ -719,6 +826,10 @@ python -m qa_audit.fakedata specs/tessera-store.fields.yaml --tag qademo
 
 ## Design notes
 
+- **A failure is a suspicion until a person says otherwise.** Agents reproduce, record and
+  explain; they do not file tickets. The QA sees a video and one page, and decides in minutes.
+- **Scenarios are about the user.** Steps are in the third person and describe what the user
+  does and sees, so they read as behaviour of the product, not as a tester's diary.
 - **Evidence over claims.** No stage trusts the previous agent's word. The checker judges the
   page snapshot, the verifier runs the code, the human reads the pull request.
 - **Blind review.** The checker is not shown the executor's verdict, so agreeing is not the
@@ -751,6 +862,10 @@ python -m qa_audit.fakedata specs/tessera-store.fields.yaml --tag qademo
 - [x] Field catalog, fake field generator and field scout
 - [x] Test data cleanup with an independent, read-only audit against a pre-run baseline
 - [x] Model routing per agent, metered calls, run budget, cost report with recommendations
+- [x] Bug candidates: reproduction on video, triage package, QA triage, ticket on confirmation
+- [ ] Tracker adapters (Jira, GitHub Issues) that file the confirmed ticket and attach the video
+- [ ] Reproduce disputed results too, so the QA settles them with a video instead of two opinions
+- [ ] Rerun a single `scenario.feature` after a fix, to close the ticket with evidence
 - [ ] Cost trend across runs, so a tier change is judged on several runs instead of one
 - [ ] Negative-value variants in the field catalog (invalid email, too-long name) for validation scenarios
 - [ ] Cleanup for the automated suite when it runs outside the pipeline (a session fixture using the same rules)

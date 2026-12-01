@@ -16,11 +16,11 @@ import re
 
 INJECTIONS = ("missing-coverage", "false-pass", "weak-test")
 
-_ON_PAGE = re.compile(r'I am on the "(.+?)" page')
-_TYPE = re.compile(r'I type "(.*?)" into the "(.+?)" field')
-_CLICK = re.compile(r'I click (?:on )?the "(.+?)"')
-_NOT_SEE = re.compile(r'I should not see "(.+?)"')
-_SEE = re.compile(r'I should see "(.+?)"')
+_ON_PAGE = re.compile(r'the user is on the "(.+?)" page')
+_TYPE = re.compile(r'the user types "(.*?)" into the "(.+?)" field')
+_CLICK = re.compile(r'the user clicks (?:on )?the "(.+?)"')
+_NOT_SEE = re.compile(r'the user should not see "(.+?)"')
+_SEE = re.compile(r'the user should see "(.+?)"')
 _URL = re.compile(r'the URL should contain "(.+?)"')
 _ELEMENT = re.compile(r'^\[(\d+)\] \S+ "(.*?)"', re.MULTILINE)
 _PLACEHOLDER = re.compile(r"\{\{([\w.]+)\}\}")
@@ -77,7 +77,8 @@ class OfflineLLM:
     def __call__(self, messages: list[dict], *, model: str, agent: str, timeout: float | None = None) -> str:
         payload = json.loads(messages[1]["content"])
         return {"test-designer": self._design, "manual-executor": self._execute,
-                "execution-checker": self._check, "automation-engineer": self._automate}[agent](payload)
+                "execution-checker": self._check, "automation-engineer": self._automate,
+                "bug-analyst": self._analyse}[agent](payload)
 
     def _design(self, payload: dict) -> str:
         if "missing-coverage" in self.inject and not payload["feedback"]:
@@ -112,6 +113,25 @@ class OfflineLLM:
         if judged is None:
             return "I cannot judge this step"
         return json.dumps({"passed": judged[0], "reason": judged[1]})
+
+    @staticmethod
+    def _analyse(payload: dict) -> str:
+        reproduced = payload["reproduction"]["outcome"] == "REPRODUCED"
+        observed = payload["reproduction"]["checker"] or payload["original_execution"]["checker"]
+        criterion = payload["acceptance_criteria"][0]
+        return json.dumps({
+            "title": f'{payload["requirement"]["title"]}: {observed}',
+            "summary": (f'Following the scenario for {criterion["id"]}, the expected result did not appear: {observed}. '
+                        + ("The same happened again in a clean session with new data." if reproduced
+                           else "It did not happen again in a clean session.")),
+            "classification": "PRODUCT_DEFECT" if reproduced else "ENVIRONMENT_OR_DATA",
+            "confidence": "medium" if reproduced else "low",
+            "reasoning": (f'The criterion says: "{criterion["text"]}" The scenario follows it and the page shows something '
+                          "else." if reproduced else "A failure that does not reproduce points at timing, data or the "
+                          "environment rather than at the product."),
+            "questions": ["Does the scenario expect exactly what the acceptance criterion says?",
+                          "Is this already a known issue or an intended change?"],
+        })
 
     def _automate(self, payload: dict) -> str:
         weak = "weak-test" in self.inject and not payload["feedback"]

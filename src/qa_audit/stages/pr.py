@@ -40,7 +40,7 @@ def make_pr_builder(ctx: Context):
             change = "No scenario was eligible for automation in this run. This package carries the test report only."
             files, verified = "No files to add.", "Not applicable."
 
-        defects = report["defects"]
+        bugs = state.get("bugs", [])
 
         cleanup, cleanup_audit = state.get("cleanup"), state.get("cleanup_audit")
         if cleanup_audit:
@@ -68,7 +68,7 @@ def make_pr_builder(ctx: Context):
             + table(["Agent", "Tier", "Calls", "Rejected", "Cost", "Recommendation"],
                     [[row["agent"], row["tier"], row["calls"], row["rejected"], money(row["cost_usd"]), row["action"]]
                      for row in cost["by_agent"]])
-            + "\n\nFull breakdown and the basis of each recommendation: `09-cost/cost-report.md`."
+            + "\n\nFull breakdown and the basis of each recommendation: `10-cost/cost-report.md`."
         )
 
         gaps, stale = state.get("field_gaps", []), state.get("stale_fields", [])
@@ -96,10 +96,13 @@ def make_pr_builder(ctx: Context):
             "## Not automated, and why",
             table(["Test case", "Scenario", "Reason", "What unblocks it"],
                   [[d["tc"], name_of[d["tc"]], d["reason"], d["detail"]] for d in held]) if held else "Nothing was held back.",
-            "## Open defects",
-            table(["Defect", "Severity", "Requirement", "Title"],
-                  [[f'`04-report/defects/{d["id"]}.md`', d["severity"], d["requirement"], d["title"]] for d in defects])
-            if defects else "None.",
+            "## Bug candidates awaiting QA triage",
+            ("Not tickets yet. Each failed scenario was reproduced on video and packaged with a report and the scenario. "
+             "A QA engineer confirms or rejects each one with `python -m qa_audit triage`; a confirmed candidate becomes "
+             "a ticket. This pull request cannot be approved while a candidate is untriaged.\n\n"
+             + table(["Candidate", "Scenario", "Reproduction", "Analyst's classification", "Suggested severity", "Package"],
+                     [[bug["id"], bug["tc"], bug["reproduction"], bug["classification"], bug["severity"],
+                       f'`{bug["package"]}`'] for bug in bugs])) if bugs else "None.",
             "## Test data cleanup",
             cleanup_text,
             "## Model usage and cost",
@@ -129,7 +132,7 @@ def make_pr_builder(ctx: Context):
             "\n".join([
                 "- [ ] The scenarios test the requirements, not just the current behaviour.",
                 "- [ ] Each automated test asserts the expected result of its scenario, nothing weaker.",
-                "- [ ] The open defects are real and correctly prioritised.",
+                "- [ ] Every bug candidate has been triaged, and the confirmed ones have a ticket.",
                 "- [ ] The scenarios held back from automation have an owner.",
                 "- [ ] The setup gaps, if any, have been added to the field catalog or declared as not generated.",
                 "- [ ] The cost recommendations have an owner, or a reason to keep the current routing.",
@@ -140,8 +143,8 @@ def make_pr_builder(ctx: Context):
             '--approve --reviewer "Your Name"\n'
             f'python -m qa_audit review runs/{ctx.audit.run_id} --request-changes --reviewer "Your Name" --comment "..."\n```',
         ]
-        ctx.store.write(ACTOR, "10-pr/PR.md", "\n\n".join(sections) + "\n")
+        ctx.store.write(ACTOR, "11-pr/PR.md", "\n\n".join(sections) + "\n")
         ctx.audit.record(ACTOR, "pr.prepared", automated=approved, held=[decision["tc"] for decision in held])
-        return {"pr": "10-pr/PR.md"}
+        return {"pr": "11-pr/PR.md"}
 
     return pr_builder

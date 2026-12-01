@@ -2,15 +2,15 @@
 
 ## Summary
 
-Adds 5 automated end-to-end tests for `Tessera Store`, generated from scenarios that passed manual execution and an independent check. Run `20261201-105615-60b1`.
+Adds 5 automated end-to-end tests for `Tessera Store`, generated from scenarios that passed manual execution and an independent check. Run `20261201-111142-a157`.
 
 ## Files in this change
 
 | File | Written by | Purpose |
 |---|---|---|
-| `06-automation/round-1/test_scenarios.py` | automation-engineer | The tests under review |
-| `06-automation/round-1/conftest.py` | pipeline (fixed harness) | Fixtures: page, base_url, data |
-| `06-automation/round-1/pytest.ini` | pipeline (fixed harness) | Strict markers |
+| `07-automation/round-1/test_scenarios.py` | automation-engineer | The tests under review |
+| `07-automation/round-1/conftest.py` | pipeline (fixed harness) | Fixtures: page, base_url, data |
+| `07-automation/round-1/pytest.ini` | pipeline (fixed harness) | Strict markers |
 
 ## Manual test results
 
@@ -20,7 +20,7 @@ Adds 5 automated end-to-end tests for `Tessera Store`, generated from scenarios 
 | TC-002 | Login is rejected for a wrong password | **PASS** | automated |
 | TC-003 | Adding a product updates the cart | **PASS** | automated |
 | TC-004 | An order just below the threshold pays flat shipping | **PASS** | automated |
-| TC-005 | An order of exactly the threshold ships free | **FAIL** | not automated (OPEN_DEFECT) |
+| TC-005 | An order of exactly the threshold ships free | **FAIL** | not automated (SUSPECTED_BUG) |
 | TC-006 | A visitor creates a customer account | **PASS** | automated |
 
 Full report: `04-report/test-report.md`.
@@ -41,13 +41,15 @@ Static review: clean. Suite executed 3 times in a row (round 1 of the engineer's
 
 | Test case | Scenario | Reason | What unblocks it |
 |---|---|---|---|
-| TC-005 | An order of exactly the threshold ships free | OPEN_DEFECT | the scenario fails against the current build; automate once the defect is fixed |
+| TC-005 | An order of exactly the threshold ships free | SUSPECTED_BUG | the scenario fails against the current build and is a bug candidate awaiting triage; automate once it is settled |
 
-## Open defects
+## Bug candidates awaiting QA triage
 
-| Defect | Severity | Requirement | Title |
-|---|---|---|---|
-| `04-report/defects/DEF-001.md` | High | REQ-003 | Shipping cost follows the free-shipping threshold: "An order of exactly the threshold ships free" fails |
+Not tickets yet. Each failed scenario was reproduced on video and packaged with a report and the scenario. A QA engineer confirms or rejects each one with `python -m qa_audit triage`; a confirmed candidate becomes a ticket. This pull request cannot be approved while a candidate is untriaged.
+
+| Candidate | Scenario | Reproduction | Analyst's classification | Suggested severity | Package |
+|---|---|---|---|---|---|
+| BUG-001 | TC-005 | REPRODUCED | PRODUCT_DEFECT | High | `05-bugs/BUG-001/report.md` |
 
 ## Test data cleanup
 
@@ -56,20 +58,21 @@ Static review: clean. Suite executed 3 times in a row (round 1 of the engineer's
 | customers | 4 | 4 | 2 | 2 |
 | email_outbox | 4 | 4 | 0 | 0 |
 
-Verified by `cleanup-auditor` through a read-only connection: no row carrying the run tag `qa0f49681d` is left in any table, and every table is back to its size before the run. The scenarios, evidence, report and automated tests stay in the run directory; the database keeps nothing from this run.
+Verified by `cleanup-auditor` through a read-only connection: no row carrying the run tag `qa3d5f98fb` is left in any table, and every table is back to its size before the run. The scenarios, evidence, report and automated tests stay in the run directory; the database keeps nothing from this run.
 
 ## Model usage and cost
 
-39 model calls, $0.0925 of a $5.0000 budget. The same calls with every agent on the premium tier would have cost $0.4026: routing saved 77%. Spent on rework: $0.0000. Token counts are estimates in offline mode.
+41 model calls, $0.1036 of a $5.0000 budget. The same calls with every agent on the premium tier would have cost $0.4408: routing saved 77%. Spent on rework: $0.0000. Token counts are estimates in offline mode.
 
 | Agent | Tier | Calls | Rejected | Cost | Recommendation |
 |---|---|---|---|---|---|
-| test-designer | premium | 1 | 0 | $0.0504 | DOWNGRADE CANDIDATE |
+| test-designer | premium | 1 | 0 | $0.0548 | DOWNGRADE CANDIDATE |
 | manual-executor | economy | 29 | 0 | $0.0142 | KEEP |
-| execution-checker | standard | 8 | 0 | $0.0076 | DOWNGRADE CANDIDATE |
-| automation-engineer | standard | 1 | 0 | $0.0203 | DOWNGRADE CANDIDATE |
+| execution-checker | standard | 9 | 0 | $0.0088 | DOWNGRADE CANDIDATE |
+| bug-analyst | standard | 1 | 0 | $0.0047 | DOWNGRADE CANDIDATE |
+| automation-engineer | standard | 1 | 0 | $0.0211 | DOWNGRADE CANDIDATE |
 
-Full breakdown and the basis of each recommendation: `09-cost/cost-report.md`.
+Full breakdown and the basis of each recommendation: `10-cost/cost-report.md`.
 
 ## Setup gaps for the QA engineer
 
@@ -83,7 +86,7 @@ None. Every input of the system is in the field catalog or explicitly listed as 
 | REQ-001 | high | AC-001-2 | TC-002 | PASS | automated |
 | REQ-002 | medium | AC-002-1 | TC-003 | PASS | automated |
 | REQ-003 | high | AC-003-1 | TC-004 | PASS | automated |
-| REQ-003 | high | AC-003-2 | TC-005 | FAIL | not automated (OPEN_DEFECT) |
+| REQ-003 | high | AC-003-2 | TC-005 | FAIL | not automated (SUSPECTED_BUG) |
 | REQ-004 | medium | AC-004-1 | TC-006 | PASS | automated |
 
 ## Controls passed to get here
@@ -100,19 +103,19 @@ None. Every input of the system is in the field catalog or explicitly listed as 
 
 ## Integrity
 
-Audit trail head when this package was built: `63129ec68376681f835238853854ed6561bc6e7dc114281b2750ef99c1a23116`.
+Audit trail head when this package was built: `0a366f15ea7beca04c0bc82cb8fa51d5523ee30c59f2200c415284d9edb5db7e`.
 
 Verify that nothing changed since:
 
 ```
-python -m qa_audit verify runs/20261201-105615-60b1
+python -m qa_audit verify runs/20261201-111142-a157
 ```
 
 ## Reviewer checklist
 
 - [ ] The scenarios test the requirements, not just the current behaviour.
 - [ ] Each automated test asserts the expected result of its scenario, nothing weaker.
-- [ ] The open defects are real and correctly prioritised.
+- [ ] Every bug candidate has been triaged, and the confirmed ones have a ticket.
 - [ ] The scenarios held back from automation have an owner.
 - [ ] The setup gaps, if any, have been added to the field catalog or declared as not generated.
 - [ ] The cost recommendations have an owner, or a reason to keep the current routing.
@@ -123,6 +126,6 @@ python -m qa_audit verify runs/20261201-105615-60b1
 Recorded by a human, never by an agent:
 
 ```
-python -m qa_audit review runs/20261201-105615-60b1 --approve --reviewer "Your Name"
-python -m qa_audit review runs/20261201-105615-60b1 --request-changes --reviewer "Your Name" --comment "..."
+python -m qa_audit review runs/20261201-111142-a157 --approve --reviewer "Your Name"
+python -m qa_audit review runs/20261201-111142-a157 --request-changes --reviewer "Your Name" --comment "..."
 ```

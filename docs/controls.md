@@ -21,6 +21,9 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | C-12 | Test data cleanup: rows created by the run are deleted on every path, including blocked runs | Generated records piling up in the database | `stages/cleanup.py` (`test-data-janitor`), `graph.py` (closing sequence) | `test_test_data_comes_from_the_catalog_and_is_gone_after_the_run`, `test_run_blocks_when_a_revision_limit_is_reached` |
 | C-13 | Independent cleanup audit: a read-only search of every table for the run tag, and row counts against the pre-run baseline | A cleanup that reports success and leaves data behind, or misses a side-effect table | `stages/cleanup.py` (`cleanup-auditor`), `database.find_tagged` | `test_a_table_missing_from_the_cleanup_rules_blocks_the_run` |
 | C-14 | Cost audit: tokens and cost per agent, savings against a baseline tier, rework, and a rule-based recommendation per agent | Paying for a stronger model than a task needs, or for retries nobody sees | `stages/cost.py` | `test_cost_audit_totals_baseline_and_recommendations`, `test_rework_and_disputes_show_up_in_the_cost_audit` |
+| C-15 | Bug reproduction: every failed scenario is replayed from the recorded actions in a clean session, on video, and the outcome is judged by the independent checker | Tickets for one-off failures; "reproduced" being someone's opinion | `stages/bugs.reproduce` | `test_a_failed_scenario_is_packaged_for_triage_with_video_report_and_scenario` |
+| C-16 | Human triage before any ticket: a bug candidate becomes a ticket only when a named QA engineer confirms it; a rejection needs a reason and a comment | Agents filing bugs that are test errors, unclear requirements or environment noise | `run.record_triage`, `agents.py` (`qa-triage`, `ticket-writer`) | `test_a_bug_candidate_becomes_a_ticket_only_when_a_qa_confirms_it`, `test_a_rejected_candidate_needs_a_reason_and_creates_no_ticket` |
+| C-17 | No sign-off over an undecided bug: the pull request review is refused while a candidate is untriaged | Approving automation while a suspected bug is still open and unowned | `run.record_review` | `test_human_review_is_recorded_once_and_only_on_an_intact_run` |
 
 ## Agent guardrails
 
@@ -41,6 +44,8 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | G-13 | Explicit routing: every LLM agent has a tier and a written reason; an incomplete routing file stops the run before it starts | An agent silently running on a default, usually the most expensive, model | `routing.load_routing`, `context.Context.ask` | `test_an_incomplete_routing_file_is_rejected`, `test_every_model_call_is_metered_and_costed_by_agent` |
 | G-14 | Run budget: the cost so far is checked before every model call; at the budget further calls are refused and the run ends `BLOCKED` | A loop or a large spec spending without limit | `context.Context.ask`, `stages/cost.py` | `test_run_blocks_when_the_budget_is_spent` |
 | G-15 | Scoped deletion: the janitor deletes only rows carrying this run's tag, only in declared tables, with table and column names validated | Cleanup deleting pre-existing data, another run's data, or running injected SQL | `database.delete_tagged` | `test_cleanup_deletes_only_this_runs_rows_in_the_declared_tables`, `test_cleanup_rules_cannot_carry_sql` |
+| G-16 | Third-person scenarios: a step containing "I", "my", "me", "we" or "our" outside a quoted value is rejected | Scenarios written as a tester's actions instead of the user's behaviour | `gherkin.lint` (G013) | `test_each_rule_catches_its_violation` (gherkin), `test_first_person_words_inside_a_quoted_value_are_allowed` |
+| G-17 | Facts before the model's view: the bug report is computed from the execution and the evidence; the analyst's assessment is a separate, labelled section, validated against a schema, and optional | A model's guess being read as a finding, or a missing assessment blocking triage | `stages/bugs.py` (`_report`, `_parse`, `analyse`) | `test_a_failed_scenario_is_packaged_for_triage_with_video_report_and_scenario`, `test_the_triage_package_survives_an_analyst_that_gives_no_valid_answer` |
 
 ## Audit and integrity
 
@@ -71,3 +76,8 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 - When the cleanup audit fails, the leftover rows are reported and left in place for a person
   to look at. The pipeline does not guess which rows to delete from a table it was not told about.
 - Cleanup supports SQLite only.
+- The video shows the reproduction, not the original execution. The original is documented by
+  its screenshots and page snapshots; the video is what proves the failure happens again.
+- Only failures confirmed by the checker become bug candidates. A disputed result goes to
+  "needs human attention" without a video.
+- A confirmed candidate produces a ticket file. Nothing is sent to a tracker.

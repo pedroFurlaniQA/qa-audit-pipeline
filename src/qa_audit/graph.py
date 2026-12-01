@@ -7,6 +7,7 @@ from langgraph.types import Send
 
 from .context import Context, StageBlocked
 from .stages.automation import make_engineer
+from .stages.bugs import make_bug_investigator
 from .stages.check import make_checker
 from .stages.cleanup import make_cleanup_auditor, make_janitor
 from .stages.cost import make_cost_auditor
@@ -33,6 +34,7 @@ class State(TypedDict, total=False):
     executions: Annotated[list[dict], operator.add]  # parallel executors append here
     checks: list[dict]
     report: dict
+    bugs: list[dict]
     decisions: list[dict]
     automation_round: int
     test_source: str
@@ -66,7 +68,7 @@ def build_graph(ctx: Context):
         summary = {
             "run_id": ctx.audit.run_id, "run_tag": ctx.tag, "status": status, "blocked_reason": state.get("blocked", ""),
             "spec": ctx.spec.path.name, "design_rounds": state.get("design_round", 0),
-            "results": report.get("counts", {}), "defects": [defect["id"] for defect in report.get("defects", [])],
+            "results": report.get("counts", {}), "bug_candidates": [bug["id"] for bug in state.get("bugs", [])],
             "automated": sorted(d["tc"] for d in state.get("decisions", []) if d["automate"]) if status != BLOCKED else [],
             "automation_rounds": state.get("automation_round", 0),
             "cleanup": database, "field_gaps": len(state.get("field_gaps", [])),
@@ -104,7 +106,8 @@ def build_graph(ctx: Context):
         ("field_scout", make_field_scout(ctx)),
         ("test_designer", make_designer(ctx)), ("design_gate", make_design_gate(ctx)),
         ("manual_executor", make_executor(ctx)), ("execution_checker", make_checker(ctx)),
-        ("test_reporter", make_reporter(ctx)), ("automation_gate", make_gate(ctx)),
+        ("test_reporter", make_reporter(ctx)), ("bug_investigation", make_bug_investigator(ctx)),
+        ("automation_gate", make_gate(ctx)),
         ("automation_engineer", make_engineer(ctx)), ("automation_verifier", make_verifier(ctx)),
         ("test_data_janitor", make_janitor(ctx)), ("cleanup_auditor", make_cleanup_auditor(ctx)),
         ("cost_auditor", make_cost_auditor(ctx)), ("pr_builder", make_pr_builder(ctx)),
@@ -118,7 +121,8 @@ def build_graph(ctx: Context):
     graph.add_conditional_edges("design_gate", after_design_gate, ["test_designer", "manual_executor", CLOSING])
     graph.add_edge("manual_executor", "execution_checker")
     graph.add_edge("execution_checker", "test_reporter")
-    graph.add_edge("test_reporter", "automation_gate")
+    graph.add_edge("test_reporter", "bug_investigation")
+    graph.add_edge("bug_investigation", "automation_gate")
     graph.add_conditional_edges("automation_gate", after_automation_gate, ["automation_engineer", CLOSING])
     graph.add_conditional_edges("automation_engineer", unless_blocked("automation_verifier"),
                                 ["automation_verifier", CLOSING])

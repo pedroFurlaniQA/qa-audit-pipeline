@@ -123,8 +123,8 @@ def make_cost_auditor(ctx: Context):
             "## Notes",
             "\n".join(f"- {note}" for note in cost["notes"]) or "None.",
         ]
-        ctx.store.write(ACTOR, "09-cost/cost-report.md", "\n\n".join(sections) + "\n")
-        ctx.store.write_json(ACTOR, "09-cost/usage.json", {"summary": cost, "calls": usage})
+        ctx.store.write(ACTOR, "10-cost/cost-report.md", "\n\n".join(sections) + "\n")
+        ctx.store.write_json(ACTOR, "10-cost/usage.json", {"summary": cost, "calls": usage})
         ctx.audit.record(ACTOR, "cost.audited", total_usd=round(cost["total_usd"], 6),
                          saved_pct=round(cost["saved_pct"], 1), rework_usd=round(cost["rework_usd"], 6),
                          actions={row["agent"]: row["action"] for row in cost["by_agent"]})

@@ -54,12 +54,15 @@ def test_deleted_and_unrecorded_files_are_detected(run):
 @pytest.mark.parametrize("actor, path", [
     ("execution-checker", "02-manual/TC-001/step-02.txt"),  # the reviewer cannot touch the evidence
     ("manual-executor", "03-check/TC-001.json"),  # the executor cannot write its own review
-    ("automation-engineer", "06-automation/round-1/conftest.py"),  # the engineer cannot change the harness
-    ("automation-engineer", "07-verification/round-1.json"),  # nor its own verification
-    ("test-designer", "11-review/decision.json"),  # no agent can record the human decision
-    ("test-data-janitor", "08-cleanup/audit.json"),  # the janitor cannot write its own audit
+    ("automation-engineer", "07-automation/round-1/conftest.py"),  # the engineer cannot change the harness
+    ("automation-engineer", "08-verification/round-1.json"),  # nor its own verification
+    ("test-designer", "13-review/decision.json"),  # no agent can record the human decision
+    ("test-data-janitor", "09-cleanup/audit.json"),  # the janitor cannot write its own audit
     ("field-scout", "00-intake/spec.yaml"),  # the scout proposes fields; it cannot touch the rules
-    ("automation-engineer", "09-cost/usage.json"),  # nobody but the cost auditor reports cost
+    ("automation-engineer", "10-cost/usage.json"),  # nobody but the cost auditor reports cost
+    ("bug-analyst", "05-bugs/BUG-001/report.md"),  # the model writes its assessment, not the facts of the report
+    ("bug-analyst", "12-triage/BUG-001.json"),  # no agent can decide that a candidate is a bug
+    ("bug-reproducer", "12-triage/BUG-001-ticket.md"),  # a ticket only exists after a human confirmed
     ("test-reporter", "../outside.md"),
     ("test-reporter", "C:/outside.md"),
 ])
@@ -101,11 +104,11 @@ def test_unknown_actors_cannot_log(run):
 def test_separation_of_duties_in_the_registry():
     reviewers = {agent.id: agent.reviews for agent in AGENTS.values() if agent.reviews}
     assert reviewers == {"design-gate": "test-designer", "execution-checker": "manual-executor",
-                         "automation-verifier": "automation-engineer", "cleanup-auditor": "test-data-janitor",
+                         "automation-verifier": "automation-engineer", "cleanup-auditor": "test-data-janitor", "qa-triage": "bug-analyst",
                          "human-reviewer": "pr-builder"}
     assert all(reviewer != reviewed for reviewer, reviewed in reviewers.items())
     # every LLM agent that produces work has a different actor reviewing it
     producers = {agent.id for agent in AGENTS.values() if agent.kind == "llm" and not agent.reviews}
     assert producers <= set(reviewers.values())
     # only the human can write the final decision
-    assert [agent.id for agent in AGENTS.values() if any(p.startswith("11-review") for p in agent.writes)] == ["human-reviewer"]
+    assert [agent.id for agent in AGENTS.values() if any(p.startswith("13-review") for p in agent.writes)] == ["human-reviewer"]

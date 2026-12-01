@@ -66,7 +66,7 @@ def test_junit_outcomes_treat_skipped_as_not_passed():
 
 @pytest.mark.parametrize("result, tags, reason", [
     ("PASS", [], "ELIGIBLE"),
-    ("FAIL", [], "OPEN_DEFECT"),
+    ("FAIL", [], "SUSPECTED_BUG"),
     ("DISPUTED", [], "DISPUTED_RESULT"),
     ("BLOCKED", [], "EXECUTION_BLOCKED"),
     ("INVALID EVIDENCE", [], "INVALID_EVIDENCE"),
