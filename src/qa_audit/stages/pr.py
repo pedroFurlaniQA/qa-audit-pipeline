@@ -87,13 +87,13 @@ def make_pr_builder(ctx: Context):
                 given.setdefault(card_id, set()).add(entry["agent"])
         if given:
             cards = ctx.knowledge.cards
-            unreviewed = sorted(card_id for card_id in given if not cards[card_id].passage and not cards[card_id].reviewed_by)
+            unreviewed = sorted(card_id for card_id in given if cards[card_id].kind == "card" and not cards[card_id].reviewed_by)
             standards_text = (
                 "The rules of the knowledge base that were retrieved for the agents in this run, where each one comes "
                 "from, and the gate rule that fails a run when it is ignored. A card without a gate rule is guidance "
                 "only.\n\n"
                 + table(["Card", "Source", "Section", "Given to", "Enforced by"],
-                        [[card_id, cards[card_id].source, cards[card_id].section, ", ".join(sorted(given[card_id])),
+                        [[card_id, cards[card_id].source, cards[card_id].section or cards[card_id].kind, ", ".join(sorted(given[card_id])),
                           ", ".join(cards[card_id].enforced_by) or "guidance only"] for card_id in sorted(given)])
                 + (f"\n\n{len(unreviewed)} of these cards have not been signed off by a person (`reviewed_by` is empty): "
                    "compare them with the section they cite. The knowledge base as used is in `00-intake/knowledge.json`."
@@ -149,6 +149,8 @@ def make_pr_builder(ctx: Context):
                  "(below the UI, the response itself is withheld)."
                  if verification and verification.get("mutation") else "- No mutation check in this run."),
                 "- Every scenario step is a sentence of the step vocabulary and names elements that exist in the UI inventory.",
+                f"- The design gate applied {len(ctx.knowledge.guardrails)} guardrails added by the QA from earlier mistakes."
+                if ctx.knowledge else "- No knowledge base in this run.",
                 "- No agent wrote outside its own area, and no artifact was overwritten.",
                 "- Generated field values came from the QA's field catalog, not from a model or a database.",
                 ("- The test data created by the run was deleted and the database was verified clean."

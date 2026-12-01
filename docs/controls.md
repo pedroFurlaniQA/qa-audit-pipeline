@@ -34,6 +34,10 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | C-25 | Standards with a source: every rule card cites a registered document and section, and may only claim enforcement by a gate rule that exists | Rules of unknown origin, or documentation that says a control exists when it does not | `knowledge.load_knowledge`, `rules.py` | `test_bundled_cards_cite_a_source_and_only_real_gate_rules`, `test_a_card_without_a_real_source_or_a_real_rule_is_rejected` |
 | C-26 | Measured retrieval: tasks with known cards and a recall threshold, with an exit code | Agents quietly receiving the wrong rule, or none | `knowledge.evaluate`, `evals/knowledge.yaml` | `test_retrieval_quality_is_measured_and_meets_its_threshold` |
 | C-27 | Reproduction below the UI: a failed API or integration scenario is repeated from scratch with new data and judged by the independent checker; the package carries the exchange | A service defect reported on one execution, or waved away for lack of a video | `stages/bugs.reproduce_service` | `test_a_failure_below_the_ui_is_packaged_with_the_exchange_instead_of_a_video` |
+| C-28 | Human decision on everything learned: examples, pitfalls and feedback enter the knowledge base only when a named person approves the proposal; a rejection needs a reason | Agents rewriting their own instructions; a wrong lesson spreading to every later run | `learning.decide`, `knowledge.load_knowledge` (requires `approved_by`) | `test_a_mistake_caught_by_the_gate_becomes_a_pitfall_the_designer_is_told_about_next_time`, `test_nothing_unapproved_or_malformed_enters_the_knowledge_base`, `test_an_approval_that_breaks_the_knowledge_base_is_refused_and_changes_nothing` |
+| C-29 | Regression check on every approval: the change is applied to a copy, which must load and keep its retrieval evaluation above the threshold | An improvement that quietly makes the agents receive the wrong rules | `learning._checked_copy`, `knowledge.evaluate` | `test_an_approval_that_breaks_the_knowledge_base_is_refused_and_changes_nothing` |
+| C-30 | Examples only from signed-off work: a scenario becomes an example proposal only if it passed, was confirmed, automated and verified, and a person approved the pull request | Keeping a wrong scenario as the pattern to follow | `learning.collect` | `test_a_mistake_only_a_person_saw_becomes_a_guardrail_and_approved_scenarios_become_examples` |
+| C-31 | Tested guardrails: a guardrail must catch the mistake it comes from and must not reject any approved example or known-good scenario set | A new rule that does nothing, or one that blocks correct work | `learning.add_guardrail`, `gherkin.guardrail_findings` | `test_a_mistake_only_a_person_saw_becomes_a_guardrail_and_approved_scenarios_become_examples`, `test_a_guardrail_of_the_qa_is_a_rule_of_the_design_gate` |
 
 ## Agent guardrails
 
@@ -68,6 +72,9 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | G-27 | Mutation below the UI: the response and the row count are withheld, and every API and integration test must fail | Service tests that assert nothing about the answer | harness `conftest.py` (`ApiClient`, `Database`), `stages/verify.mutation_targets` | `test_real_tests_fail_when_the_expected_result_is_removed`, `test_tests_that_pass_without_the_expected_result_are_rejected_by_mutation` |
 | G-28 | Cards by addressee: an agent receives only the cards written for it, a card that matches nothing is not sent, and the agents called once per step receive none | An agent applying a rule meant for another job; prompt cost multiplied by every step | `knowledge.KnowledgeBase.retrieve`, `context.Context.standards` | `test_retrieval_gives_each_agent_the_cards_that_fit_its_task`, `test_the_agents_are_given_the_standards_that_fit_their_task_and_the_run_records_which` |
 | G-29 | Invalid values only on purpose: a request field mapped to a generated field takes its placeholder; only a @negative scenario may send a hand-written value | Hand-made personal data entering through the API instead of the screen | `gherkin.lint` (G012) | `test_only_a_negative_scenario_may_send_an_invalid_value_to_a_generated_field` |
+| G-30 | Learning from intact runs only: a run that fails the integrity check produces no proposals | Teaching the agents from a report that was edited | `learning.collect`, `audit.verify_run` | `test_a_mistake_only_a_person_saw_becomes_a_guardrail_and_approved_scenarios_become_examples` |
+| G-31 | Bounded feedback: the outcome of earlier runs moves an item by at most 20%, and only from counts a person approved | One bad run burying a correct rule; a self-reinforcing ranking nobody looked at | `knowledge.KnowledgeBase.boost` | `test_feedback_from_earlier_runs_moves_an_item_up_or_down_within_bounds` |
+| G-32 | Learned items by addressee and by similarity: examples and pitfalls go to the designer only, and only for a requirement they match | A pattern from one feature copied into an unrelated one | `knowledge.KnowledgeBase.retrieve` | `test_approved_examples_and_pitfalls_are_given_to_the_designer_for_a_similar_requirement` |
 
 ## Audit and integrity
 
@@ -82,6 +89,7 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
 | A-07 | Rule files on record: the spec and the routing file are copied into the run, and the hashes of the spec, test data, field catalog and routing file are in the first event | Not knowing which rules a run was approved under | `run.run_pipeline` | `test_every_model_call_is_metered_and_costed_by_agent` |
 | A-08 | Skills on record: the version and hash of every skill, the skills each agent loaded and the hash of the lessons file are in the first event | Not knowing what the agents were told in a given run | `skills.SkillSet.record`, `run.run_pipeline` | `test_the_run_records_the_skills_and_the_ui_inventory_it_used` |
 | A-09 | Standards on record: the hash of the knowledge base, the number of unsigned cards, the base as used, and every retrieval with its cards and scores | Not knowing which rules an agent was given, or that they were never reviewed | `knowledge.KnowledgeBase.record`, `run.run_pipeline`, `context.Context.standards`, `stages/pr.py` | `test_the_agents_are_given_the_standards_that_fit_their_task_and_the_run_records_which` |
+| A-10 | Ledger of decisions: every approval, rejection and guardrail is appended with who, when, the item and the check it passed, each entry chained to the one before | Not knowing who taught the agents what, or a decision removed afterwards | `learning._record`, `learning.verify_ledger` | `test_a_mistake_only_a_person_saw_becomes_a_guardrail_and_approved_scenarios_become_examples` |
 
 ## Known limits
 
@@ -125,5 +133,10 @@ proves it works. Tests are in `tests/`; the end-to-end ones run a real browser.
   API plus database, and the database is SQLite. C-27 has no video because there is no screen.
 - C006 rejects every `page.locator` call, including a legitimate one by test id. That is a
   deliberate, strict default; relax it in `stages/verify.py` if your product uses test ids.
+- The learning loop proposes with rules, not with a model: it records what happened, and the QA
+  supplies the wording and the judgement. A guardrail is a pattern over step text.
+- The built-in embedder matches forms of a word, not meanings. The provider embedder was not run.
+- Whether examples and pitfalls improve a model's scenarios is not measured: the stand-in does
+  not read them. C-28 to C-31 prove the loop, not its effect.
 - The evaluation sets are small and were written with the bundled product. They show the
   mechanism; their scores say nothing about a real model until it is run on them.

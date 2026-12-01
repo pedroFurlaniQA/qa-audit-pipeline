@@ -112,14 +112,37 @@ def _inventory_names(inventory: dict[str, list[dict]]) -> dict[str, set[str]]:
     return names
 
 
+def guardrail_findings(feature: Feature, guardrails) -> list[dict]:
+    """Findings of the checks the QA added to the gate after a mistake it did not catch
+    (knowledge/guardrails.yaml). The rule of each finding is the id of the guardrail."""
+    findings = []
+    for guardrail in guardrails:
+        scope = set(guardrail.requirements)
+        if guardrail.kind == "forbid":
+            for scenario in feature.scenarios:
+                if scope and not scope & set(scenario.tagged("REQ-")):
+                    continue
+                step = next((step for step in scenario.steps if guardrail.pattern.search(step.text)), None)
+                if step:
+                    findings.append({"rule": guardrail.id, "scenario": scenario.tc or scenario.name,
+                                     "message": f'{guardrail.message} (step: "{step.text}")'})
+        else:  # require: each requirement in scope needs a scenario with a step that matches
+            for req_id in guardrail.requirements:
+                scenarios = [scenario for scenario in feature.scenarios if req_id in scenario.tagged("REQ-")]
+                if scenarios and not any(guardrail.pattern.search(step.text) for s in scenarios for step in s.steps):
+                    findings.append({"rule": guardrail.id, "scenario": "-", "message": f"{req_id}: {guardrail.message}"})
+    return findings
+
+
 def lint(feature: Feature, spec: Spec, vocabulary: Vocabulary, inventory: dict[str, list[dict]] | None = None,
-         tables: dict[str, list[str]] | None = None) -> list[dict]:
+         tables: dict[str, list[str]] | None = None, guardrails=()) -> list[dict]:
     """Findings of the design gate. Each one is {rule, scenario, message}; none means approved.
 
     `inventory` is what the field scout found on each page ({page: [{kind, name}]}). When it is
     given, a step that names a field, button or link that exists nowhere is rejected.
     `tables` is the database schema it read ({table: [columns]}), used the same way for the
     database steps of integration scenarios.
+    `guardrails` are the checks the QA approved into knowledge/guardrails.yaml.
     """
     findings: list[dict] = []
 
@@ -259,4 +282,4 @@ def lint(feature: Feature, spec: Spec, vocabulary: Vocabulary, inventory: dict[s
         if requirement["risk"] == "high" and req_id in levels_used and not techniques_used.get(req_id):
             add("G021", "-", f"{req_id} is high risk and only its happy path is tested: add a scenario tagged with "
                              f"a technique ({', '.join('@' + technique for technique in TECHNIQUES)})")
-    return findings
+    return findings + guardrail_findings(feature, guardrails)

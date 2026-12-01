@@ -1,4 +1,4 @@
 REQUEST POST /api/customers
-{"name": "Beatriz Teixeira", "email": "qae32f923b.bcf6a7@example.test", "phone": ""}
+{"name": "Beatriz Teixeira", "email": "qa7fd591d2.2e1a8b@example.test", "phone": ""}
 RESPONSE 400
 {"error": "Name, a valid email and phone are required"}

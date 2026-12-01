@@ -164,6 +164,11 @@ def _knowledge(args) -> int:
     except KnowledgeError as exc:
         print(f"INVALID: {exc}", file=sys.stderr)
         return 1
+    if args.action == "index":
+        if hasattr(knowledge.embedder, "save"):
+            knowledge.embedder.save([card.index_text() for card in knowledge.cards.values()])
+        print(f"Embedded {len(knowledge.cards)} items with {knowledge.embedder.name}.")
+        return 0
     if args.action == "search":
         if not args.query:
             print("search needs a query", file=sys.stderr)
@@ -183,13 +188,64 @@ def _knowledge(args) -> int:
         return 0 if report["ok"] else 1
     record = knowledge.record()
     print(f"VALID: {record['knowledge_cards']} rule cards from {len(knowledge.sources)} sources, "
-          f"{record['knowledge_passages']} passages from local documents.")
+          f"{record['knowledge_passages']} passages from the QA's documents, {record['knowledge_examples']} approved "
+          f"examples, {record['knowledge_pitfalls']} known pitfalls, {record['knowledge_guardrails']} guardrails. "
+          f"Embedder: {record['knowledge_embedder']}.")
     print(f"Not reviewed by a person yet: {record['knowledge_unreviewed']} cards.")
     print("Gate rules that enforce a card:")
     for rule, cards in knowledge.enforcement().items():
         print(f"  {rule}  {', '.join(cards)}")
-    guidance = sorted(card.id for card in knowledge.cards.values() if not card.passage and not card.enforced_by)
+    guidance = sorted(card.id for card in knowledge.cards.values() if card.kind == "card" and not card.enforced_by)
     print(f"Guidance only (no gate rule): {', '.join(guidance)}")
+    return 0
+
+
+def _learn(args) -> int:
+    from .knowledge import KnowledgeError
+    from .learning import LearningRefused, add_guardrail, collect, decide, pending, status
+
+    directory = Path(args.dir)
+    try:
+        if args.action == "collect":
+            if not args.target:
+                print("collect needs a run directory", file=sys.stderr)
+                return 2
+            written = collect(Path(args.target), directory)
+            for proposal in written:
+                print(f"{proposal['id']}  {proposal['kind']:<9} {proposal['why']}")
+            print(f"{len(written)} new proposals in {directory / 'proposals'}. Nothing changes until you decide each one.")
+        elif args.action == "list":
+            for proposal in pending(directory):
+                item = proposal["item"]
+                summary = item.get("mistake") or item.get("requirement") or f"{len(item.get('deltas', {}))} items re-weighted"
+                print(f"{proposal['id']}  {proposal['kind']:<9} {summary[:110]}")
+            print(f"{len(pending(directory))} proposals waiting for a decision.")
+        elif args.action in ("approve", "reject"):
+            entry = decide(args.target or "", args.qa or "", args.action == "approve", args.comment, directory, Path(args.evals))
+            print(f"{entry['proposal']} {entry['action']} by {entry['qa']}"
+                  + (f": {entry['item']} is in the knowledge base (retrieval recall {entry['recall']:.0%})."
+                     if entry["action"] == "approved" and entry.get("recall") is not None else "."))
+        elif args.action == "guardrail":
+            known_good = tuple(sorted(Path("specs").glob("*.offline.feature")))
+            entry = add_guardrail(args.qa or "", args.kind, args.pattern or "", args.message or "", tuple(args.requirement),
+                                  args.origin, known_good, directory, Path(args.evals))
+            print(f"{entry['item']} added to the design gate by {entry['qa']}. "
+                  f"Checked against {len(entry['checked_against'])} known-good scenario sets without a false alarm.")
+        else:
+            report = status(directory)
+            print(f"Knowledge base: {report['knowledge_cards']} cards, {report['knowledge_passages']} passages, "
+                  f"{report['knowledge_examples']} examples, {report['knowledge_pitfalls']} pitfalls, "
+                  f"{report['knowledge_guardrails']} guardrails. Embedder: {report['knowledge_embedder']}.")
+            print(f"Decisions recorded: {report['decisions']}. Ledger: "
+                  + ("intact" if not report["ledger_problems"] else "; ".join(report["ledger_problems"])))
+            for proposal_id, kind, why in report["pending"]:
+                print(f"  pending {proposal_id}  {kind:<9} {why}")
+            for card, counts in sorted(report["feedback"].items()):
+                print(f"  {card}: helped {counts.get('helped', 0)}, failed {counts.get('failed', 0)}, weight x{counts['boost']}")
+            return 1 if report["ledger_problems"] else 0
+    except (LearningRefused, KnowledgeError) as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -238,13 +294,27 @@ def main() -> int:
     evaluate.set_defaults(handler=_eval)
 
     knowledge = commands.add_parser("knowledge", help="check the knowledge base, search it as an agent would, or measure retrieval")
-    knowledge.add_argument("action", choices=("check", "search", "eval"))
+    knowledge.add_argument("action", choices=("check", "search", "eval", "index"))
     knowledge.add_argument("query", nargs="?", help="search: the task, in words")
     knowledge.add_argument("--agent", default="test-designer", help="search: the agent the cards are retrieved for")
     knowledge.add_argument("-k", type=int, default=3, help="search: how many cards")
     knowledge.add_argument("--dir", default="knowledge")
     knowledge.add_argument("--evals", default="evals/knowledge.yaml")
     knowledge.set_defaults(handler=_knowledge)
+
+    learn = commands.add_parser("learn", help="turn the outcome of a run into proposals for the knowledge base, and decide them")
+    learn.add_argument("action", choices=("collect", "list", "approve", "reject", "guardrail", "status"))
+    learn.add_argument("target", nargs="?", help="collect: the run directory; approve / reject: the proposal id")
+    learn.add_argument("--qa", help="your name; required to approve, reject or add a guardrail")
+    learn.add_argument("--comment", default="", help="required with reject")
+    learn.add_argument("--kind", choices=("forbid", "require"), default="forbid", help="guardrail: what the pattern means")
+    learn.add_argument("--pattern", help="guardrail: a regular expression matched against the text of the steps")
+    learn.add_argument("--message", help="guardrail: what the designer is told when it fires")
+    learn.add_argument("--requirement", action="append", default=[], help="guardrail: limit it to this requirement (repeatable)")
+    learn.add_argument("--origin", default="", help="guardrail: the pitfall it comes from, for example PF-001")
+    learn.add_argument("--dir", default="knowledge")
+    learn.add_argument("--evals", default="evals/knowledge.yaml")
+    learn.set_defaults(handler=_learn)
 
     review = commands.add_parser("review", help="record the human decision on a run's pull request")
     review.add_argument("run")

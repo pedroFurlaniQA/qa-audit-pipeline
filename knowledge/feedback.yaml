@@ -1,0 +1,5 @@
+# How often each item given to the designer was followed by a design that passed at the first
+# attempt (helped), or by a breach of a rule the item enforces (failed). The counts move an item
+# up or down in later retrievals, by at most 20%. They change only when a person approves a
+# feedback proposal (`python -m qa_audit learn approve`); delete an entry to reset an item.
+feedback: {}

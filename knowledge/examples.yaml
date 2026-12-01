@@ -1,0 +1,9 @@
+# Approved examples: scenarios that went all the way. Each one passed the design gate, passed
+# in execution, was confirmed by the blind check, was automated and verified, and belongs to a
+# pull request a person approved. The designer is shown the ones written for a requirement
+# similar to the one in front of it, as the pattern to follow.
+#
+# Nothing is added here by an agent. `python -m qa_audit learn collect runs/<run id>` proposes,
+# and `python -m qa_audit learn approve <proposal> --qa "Your Name"` adds.
+# Delete an example when the product changed and the scenario no longer describes it.
+examples: []

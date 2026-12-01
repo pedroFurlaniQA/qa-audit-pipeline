@@ -2,7 +2,7 @@
 
 ## Summary
 
-Adds 9 automated tests for `Tessera Store`, generated from scenarios that passed manual execution and an independent check. Run `20261201-135241-1c05`.
+Adds 9 automated tests for `Tessera Store`, generated from scenarios that passed manual execution and an independent check. Run `20261201-144542-e446`.
 
 ## Files in this change
 
@@ -65,6 +65,11 @@ The rules of the knowledge base that were retrieved for the agents in this run, 
 
 | Card | Source | Section | Given to | Enforced by |
 |---|---|---|---|---|
+| DOC-tessera-store-business-rules-001 | tessera-store-business-rules.md | Tessera Store: business rules | bug-analyst, test-designer | guidance only |
+| DOC-tessera-store-business-rules-002 | tessera-store-business-rules.md | Free shipping threshold | test-designer | guidance only |
+| DOC-tessera-store-business-rules-003 | tessera-store-business-rules.md | Login and failed attempts | bug-analyst, test-designer | guidance only |
+| DOC-tessera-store-business-rules-004 | tessera-store-business-rules.md | Customer registration and the welcome email | test-designer | guidance only |
+| DOC-tessera-store-business-rules-005 | tessera-store-business-rules.md | Cart counter wording | test-designer | guidance only |
 | KB-25010-MAINTAINABILITY | ISO-25010 | Maintainability | automation-engineer | C001, C002, C003, C004, C005, C006 |
 | KB-29119-INCIDENT | ISO-29119-3 | 8.11 | bug-analyst | guidance only |
 | KB-CC-FIRST | CLEAN-CODE | Chapter 9, Unit Tests | automation-engineer | A003, A005, A010 |
@@ -72,8 +77,8 @@ The rules of the knowledge base that were retrieved for the agents in this run, 
 | KB-CTFL-DEFECT-REPORT | ISTQB-CTFL | 5.5 | bug-analyst | guidance only |
 | KB-CTFL-EARLY | ISTQB-CTFL | 2.1.5 | test-designer | guidance only |
 | KB-CTFL-ERROR-GUESSING | ISTQB-CTFL | 4.4.1 | test-designer | G017, G021 |
-| KB-CTFL-EXHAUSTIVE | ISTQB-CTFL | 1.3 | test-designer | guidance only |
 | KB-CTFL-LEVELS | ISTQB-CTFL | 2.2.1 | test-designer | G018, G019, G020 |
+| KB-CTFL-PRIORITISATION | ISTQB-CTFL | 5.1.5 | test-designer | guidance only |
 | KB-CTFL-PYRAMID | ISTQB-CTFL | 5.1.6 | test-designer | G018 |
 | KB-CTFL-RISK | ISTQB-CTFL | 5.2.3 | test-designer | G021 |
 | KB-PW-LOCATORS | PLAYWRIGHT-DOCS | Best Practices | automation-engineer | C006, A003 |
@@ -88,18 +93,18 @@ The rules of the knowledge base that were retrieved for the agents in this run, 
 | customers | 15 | 15 | 2 | 2 |
 | email_outbox | 15 | 15 | 0 | 0 |
 
-Verified by `cleanup-auditor` through a read-only connection: no row carrying the run tag `qae32f923b` is left in any table, and every table is back to its size before the run. The scenarios, evidence, report and automated tests stay in the run directory; the database keeps nothing from this run.
+Verified by `cleanup-auditor` through a read-only connection: no row carrying the run tag `qa7fd591d2` is left in any table, and every table is back to its size before the run. The scenarios, evidence, report and automated tests stay in the run directory; the database keeps nothing from this run.
 
 ## Model usage and cost
 
-53 model calls, $0.3295 of a $5.0000 budget. The same calls with every agent on the premium tier would have cost $1.6115: routing saved 80%. Spent on rework: $0.0000. Token counts are estimates in offline mode.
+53 model calls, $0.3487 of a $5.0000 budget. The same calls with every agent on the premium tier would have cost $1.6336: routing saved 79%. Spent on rework: $0.0000. Token counts are estimates in offline mode.
 
 | Agent | Tier | Calls | Rejected | Cost | Recommendation |
 |---|---|---|---|---|---|
-| test-designer | premium | 1 | 0 | $0.1551 | DOWNGRADE CANDIDATE |
+| test-designer | premium | 1 | 0 | $0.1735 | DOWNGRADE CANDIDATE |
 | manual-executor | economy | 33 | 0 | $0.0584 | KEEP |
 | execution-checker | standard | 17 | 0 | $0.0585 | DOWNGRADE CANDIDATE |
-| bug-analyst | standard | 1 | 0 | $0.0092 | DOWNGRADE CANDIDATE |
+| bug-analyst | standard | 1 | 0 | $0.0100 | DOWNGRADE CANDIDATE |
 | automation-engineer | standard | 1 | 0 | $0.0483 | DOWNGRADE CANDIDATE |
 
 Full breakdown and the basis of each recommendation: `10-cost/cost-report.md`.
@@ -133,6 +138,7 @@ None. Every input of the system is in the field catalog or explicitly listed as 
 - The suite passed 3 consecutive runs.
 - Mutation check: with each scenario's expected result removed from the page, 9 of 9 tests failed, as they must (below the UI, the response itself is withheld).
 - Every scenario step is a sentence of the step vocabulary and names elements that exist in the UI inventory.
+- The design gate applied 0 guardrails added by the QA from earlier mistakes.
 - No agent wrote outside its own area, and no artifact was overwritten.
 - Generated field values came from the QA's field catalog, not from a model or a database.
 - The test data created by the run was deleted and the database was verified clean.
@@ -140,12 +146,12 @@ None. Every input of the system is in the field catalog or explicitly listed as 
 
 ## Integrity
 
-Audit trail head when this package was built: `0e9c54458009039bd92d286e8109acd1eae803dbada42b7fbe3baa6f817f430d`.
+Audit trail head when this package was built: `75f8a96d5b2f1f22751f31184b32aad4ca91a7ede32d328915c001ebcbe0a9b5`.
 
 Verify that nothing changed since:
 
 ```
-python -m qa_audit verify runs/20261201-135241-1c05
+python -m qa_audit verify runs/20261201-144542-e446
 ```
 
 ## Reviewer checklist
@@ -164,6 +170,6 @@ python -m qa_audit verify runs/20261201-135241-1c05
 Recorded by a human, never by an agent:
 
 ```
-python -m qa_audit review runs/20261201-135241-1c05 --approve --reviewer "Your Name"
-python -m qa_audit review runs/20261201-135241-1c05 --request-changes --reviewer "Your Name" --comment "..."
+python -m qa_audit review runs/20261201-144542-e446 --approve --reviewer "Your Name"
+python -m qa_audit review runs/20261201-144542-e446 --request-changes --reviewer "Your Name" --comment "..."
 ```

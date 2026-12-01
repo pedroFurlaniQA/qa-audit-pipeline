@@ -10,7 +10,7 @@ a bug is your decision. Look at the reproduction, compare expected and actual, t
 | Requirement | REQ-003: Shipping cost follows the free-shipping threshold (risk high) |
 | Suggested severity | High, from the risk of the requirement |
 | Reproduction | REPRODUCED |
-| Run | 20261201-135241-1c05 |
+| Run | 20261201-144542-e446 |
 
 ## 1. Watch
 
@@ -48,7 +48,7 @@ The step that failed: `Then the user should see "Shipping: free"`
 What the page showed in the reproduction:
 
 ```
-URL: http://127.0.0.1:58323/shipping.html
+URL: http://127.0.0.1:61580/shipping.html
 Title: Shipping calculator - Tessera Store
 Page text:
 Shipping calculator
@@ -67,7 +67,7 @@ Shipping: $9.90
 **Reproduced** from scratch with new test data.
 
 1. Given the user is on the "shipping" page  
-   `navigated to http://127.0.0.1:58323/shipping.html`
+   `navigated to http://127.0.0.1:61580/shipping.html`
 2. When the user types "100.00" into the "Order subtotal" field  
    `typed into ref 1`
 3. And the user clicks the "Calculate shipping" button  
@@ -104,11 +104,11 @@ Following the scenario for AC-003-2, the expected result did not appear: "Shippi
 Confirm it is a bug (this creates the ticket):
 
 ```
-python -m qa_audit triage runs/20261201-135241-1c05 BUG-001 --confirm --qa "Your Name"
+python -m qa_audit triage runs/20261201-144542-e446 BUG-001 --confirm --qa "Your Name"
 ```
 
 Reject it, saying why (`not-a-bug`, `test-error`, `requirement-unclear`, `environment` or `duplicate`):
 
 ```
-python -m qa_audit triage runs/20261201-135241-1c05 BUG-001 --reject --reason test-error --qa "Your Name" --comment "..."
+python -m qa_audit triage runs/20261201-144542-e446 BUG-001 --reject --reason test-error --qa "Your Name" --comment "..."
 ```

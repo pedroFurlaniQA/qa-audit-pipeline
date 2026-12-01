@@ -11,6 +11,7 @@ agents:
     - service-test-design
     - test-data-placeholders
     - standards
+    - learned-patterns
   manual-executor:
     - manual-execution
     - step-vocabulary

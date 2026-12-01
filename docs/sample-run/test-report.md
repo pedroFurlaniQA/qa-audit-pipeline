@@ -1,6 +1,6 @@
 # Test report: Tessera Store
 
-Run `20261201-135241-1c05`. Spec `tessera-store.yaml`. Scenarios designed in round 1; UI scenarios executed by hand in a real browser, API and integration scenarios over HTTP; each expected result re-judged blind by an independent checker.
+Run `20261201-144542-e446`. Spec `tessera-store.yaml`. Scenarios designed in round 1; UI scenarios executed by hand in a real browser, API and integration scenarios over HTTP; each expected result re-judged blind by an independent checker.
 
 ## Summary
 

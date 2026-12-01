@@ -126,13 +126,13 @@ flowchart LR
 
 | Agent | Skills it loads |
 |-------|-----------------|
-| `test-designer` | `gherkin-writing`, `step-vocabulary`, `test-design-techniques`, `service-test-design`, `test-data-placeholders`, `standards` |
+| `test-designer` | `gherkin-writing`, `step-vocabulary`, `test-design-techniques`, `service-test-design`, `test-data-placeholders`, `standards`, `learned-patterns` |
 | `manual-executor` | `manual-execution`, `step-vocabulary`, `test-data-placeholders`, `untrusted-content` |
 | `execution-checker` | `evidence-judgement`, `service-evidence`, `untrusted-content` |
 | `bug-analyst` | `bug-analysis`, `service-evidence`, `standards`, `untrusted-content` |
 | `automation-engineer` | `playwright-automation`, `service-automation`, `clean-test-code`, `step-vocabulary`, `test-data-placeholders`, `standards` |
 
-Fourteen skills in total. Skills say how the job is done in this pipeline; the rule cards of the
+Fifteen skills in total. Skills say how the job is done in this pipeline; the rule cards of the
 knowledge base, retrieved per task, say what the testing standards require for the case at hand. The version and SHA-256 of every skill, and the list each agent loaded,
 are written into the first event of every run.
 
@@ -193,6 +193,10 @@ flowchart LR
 | 19 | The API contract: endpoints, methods and request fields | `system_under_test.api` in the spec | designer, design gate, API and integration executors | `spec.load_spec`, design gate G020 |
 | 20 | The knowledge base: rule cards, their sources and who reviewed them | `knowledge/sources.yaml`, `knowledge/rules/*.yaml`, `knowledge/local/` | standards librarian, designer, analyst, engineer | `knowledge.load_knowledge`, `python -m qa_audit knowledge check` and `eval` |
 | 21 | Clean code rules for generated tests | `stages/verify.py` (`_clean_code`), `skills/clean-test-code` | engineer, verifier | static review C001 to C006 |
+| 22 | The product's documentation and business rules, for the designer and the analyst | `knowledge/product/*.md` | standards librarian | `python -m qa_audit knowledge search` |
+| 23 | How the knowledge base is searched: embedder, weights, how many items of each kind | `knowledge/config.yaml` | standards librarian | `knowledge.load_knowledge`, `knowledge eval` |
+| 24 | What the pipeline learned: approved examples, known pitfalls, feedback counts | `knowledge/examples.yaml`, `pitfalls.yaml`, `feedback.yaml` | designer | only entries approved through `python -m qa_audit learn`; regression check on every approval |
+| 25 | Guardrails added to the design gate after a mistake it missed | `knowledge/guardrails.yaml` | design gate | tested against the mistake and against known-good scenarios before it is accepted |
 
 ### 1. Requirements and acceptance criteria
 
@@ -549,13 +553,13 @@ From the bundled offline run (token counts are estimates in offline mode):
 
 | Agent | Tier | Calls | Input tokens | Cost | Share | Recommendation |
 |-------|------|-------|--------------|------|-------|----------------|
-| test-designer | premium | 1 | 5,148 | $0.1551 | 47% | DOWNGRADE CANDIDATE |
-| manual-executor | economy | 33 | 56,074 | $0.0584 | 18% | KEEP |
-| execution-checker | standard | 17 | 18,010 | $0.0585 | 18% | DOWNGRADE CANDIDATE |
-| bug-analyst | standard | 1 | 2,175 | $0.0092 | 3% | DOWNGRADE CANDIDATE |
-| automation-engineer | standard | 1 | 6,998 | $0.0483 | 15% | DOWNGRADE CANDIDATE |
+| test-designer | premium | 1 | 6,375 | $0.1735 | 50% | DOWNGRADE CANDIDATE |
+| manual-executor | economy | 33 | 56,074 | $0.0584 | 17% | KEEP |
+| execution-checker | standard | 17 | 18,011 | $0.0585 | 17% | DOWNGRADE CANDIDATE |
+| bug-analyst | standard | 1 | 2,423 | $0.0100 | 3% | DOWNGRADE CANDIDATE |
+| automation-engineer | standard | 1 | 6,998 | $0.0483 | 14% | DOWNGRADE CANDIDATE |
 
-53 calls, $0.3295, 80% less than the same calls with every agent on the premium tier.
+53 calls, $0.3487, 79% less than the same calls with every agent on the premium tier.
 
 The table also shows where tokens go: the executor makes one call per step and sends its
 skills every time, so it reads 56,000 tokens to write 468. That is the reason it is on the
@@ -649,6 +653,9 @@ model, and running it with `--inject` proves the controls fire on this setup too
 - [ ] The API contract in the spec lists every endpoint a scenario may call and maps its request fields to the field catalog
 - [ ] Every rule card has been compared with the section it cites and signed (`reviewed_by`); `knowledge check` reports zero unreviewed
 - [ ] The team's own testing rules are cards too, with a source, and `knowledge eval` passes
+- [ ] The product's business rules are written in `knowledge/product/`, and `knowledge search` finds the right passage for each requirement
+- [ ] Someone is named to run `learn collect` after each run and to decide the proposals
+- [ ] The learned files and the ledger are reviewed in pull requests, like the rest of the setup
 - [ ] The clean code rules and their limits have been read and agreed by the people who will maintain the tests
 - [ ] An offline dry run passes, and the `--inject` runs show each control firing
 
@@ -667,6 +674,9 @@ model, and running it with `--inject` proves the controls fire on this setup too
 | Write and version the skills; decide which agent loads which | owns | follow them | |
 | Maintain the evaluation sets and run them before changing a skill or a model | owns | are measured | |
 | Approve lessons from triage into `skills/lessons.yaml` | owns | propose | |
+| Write the product's documentation and business rules for the agents | owns | read the passages that fit their task | consulted |
+| Approve, edit or reject what a run teaches (examples, pitfalls, feedback) | owns | propose (rules) | |
+| Write a guardrail from a mistake the gate missed | owns | never | consulted |
 | Write, review and sign the rule cards of the knowledge base | owns | receive the cards that fit their task | consulted |
 | Declare the API contract and the test levels of each requirement | owns | | |
 | Decide whether each bug candidate is a real bug | owns | prepare the package | |
@@ -897,10 +907,11 @@ passes was not checking what its scenario expects, and the round is rejected (A0
 the engineer writes tests whose assertion is "the page body is visible". They pass three runs
 in a row, and the mutation check rejects all six.
 
-## Standards, clean code and test levels: three more things the QA owns
+## Standards, clean code, test levels and learning: four more things the QA owns
 
 The agents now work from the profession's own rules, write code a reviewer would accept, and
-test below the user interface. Each of the three needs something from the QA engineer. As
+test below the user interface, and the knowledge base learns from what each run got right
+and wrong. Each of the four needs something from the QA engineer. As
 before: what it is, where it lives, the steps to adopt it, and how to see it working.
 
 ```mermaid
@@ -960,10 +971,11 @@ Three choices make it auditable:
 - **The cards are this project's words, not the standards' text.** The ISTQB syllabi are free to
   download; the ISO standards are sold. A card cites the section and paraphrases the rule; it
   never quotes. `knowledge/sources.yaml` says how far each reference was checked.
-- **Retrieval is lexical and deterministic.** It is BM25 over the topic, the keywords and the
-  text of the cards, in `src/qa_audit/knowledge.py`: no model, no network, no index to rebuild.
-  The same task always retrieves the same cards. A card that shares no word with the task is
-  not returned at all: no rule is better than a wrong rule.
+- **Retrieval is hybrid and deterministic.** A word match (BM25 over the topic, the keywords and
+  the text) is combined with the similarity of embeddings, in `src/qa_audit/knowledge.py`. With
+  the built-in embedder there is no model and no network, so the same task always retrieves
+  the same items. An item that matches the task by neither is not returned at all: no rule is
+  better than a wrong rule. Section D explains the embedder and how to use a real model.
 - **A rule that matters is not left to the agent.** `enforced_by` names the gate rules that
   reject the work when the card is ignored. 27 of the 40 cards are enforced that way; the other
   13 are guidance (decision tables, state transitions, exploratory testing and others), and the
@@ -1017,6 +1029,16 @@ retrieval with the cards and their scores, and a "Standards applied" table in th
 python -m qa_audit knowledge check
 python -m qa_audit knowledge search "the transfer limit is 5000 per day" --agent test-designer
 python -m qa_audit knowledge eval
+```
+
+Turn the outcome of a run into proposals for the knowledge base, and decide them:
+
+```
+python -m qa_audit learn collect runs/<run id>
+python -m qa_audit learn list
+python -m qa_audit learn approve <proposal id> --qa "Your Name"
+python -m qa_audit learn reject <proposal id> --qa "Your Name" --comment "Already covered by rule G016"
+python -m qa_audit learn status
 ```
 
 `check` validates the base and prints the map from gate rules to cards. `search` shows what an
@@ -1161,10 +1183,171 @@ database: a scenario cannot yet act on the UI and assert on the database. SQLite
 test types (performance, security, accessibility, contract testing against an OpenAPI file)
 are not executed by any agent: plan them as `@manual` or in their own tools.
 
+### D. A knowledge base that learns from its runs, with the QA deciding every change
+
+**What it is.** The first step, test design, decides the quality of everything after it. This
+part is about giving the designer everything a good tester would be told, and about making the
+next run better than the last one: what a run got right is kept as a pattern, what it got wrong
+becomes a rule. Nothing in that loop is automatic. The pipeline proposes; a named person
+approves, edits or rejects; and an approval takes effect only after it passes a check.
+
+```mermaid
+flowchart TD
+    DOCS[/"QA's documents<br/>knowledge/product, knowledge/local"/] --> KB[(knowledge base<br/>cards, passages, examples,<br/>pitfalls, guardrails)]
+    KB -- "hybrid retrieval<br/>words + embeddings" --> D[1. test-designer]
+    KB -- guardrails --> DG{design-gate}
+    D --> DG --> REST[execution, check, automation,<br/>triage, human review]
+    REST --> OUT{{outcome of the run}}
+    OUT -- "approved pull request" --> PE[proposal: example<br/>keep this pattern]
+    OUT -- "gate finding, rejected bug candidate,<br/>changes requested" --> PP[proposal: pitfall<br/>do not repeat this]
+    OUT -- "did the items given help?" --> PF[proposal: feedback<br/>re-weight the items]
+    PE --> QA{{QA engineer<br/>approve, edit or reject}}
+    PP --> QA
+    PF --> QA
+    QA -- "pitfall the gate missed" --> G[guardrail, written by the QA]
+    QA -- approved --> CHK{regression check<br/>base loads, retrieval evaluation passes,<br/>guardrail catches the mistake and<br/>rejects nothing known to be good}
+    G --> CHK
+    CHK -- passes --> KB
+    CHK -. fails .-> QA
+    QA -. "every decision" .-> L[(ledger<br/>hash-chained)]
+```
+
+**What the designer is given for step 1.**
+
+| Input | Where it comes from | Who owns it |
+|-------|--------------------|-------------|
+| Requirements, acceptance criteria, risk, techniques, levels | the spec | QA |
+| What exists: pages, fields, buttons, links, endpoints, tables | field scout (UI and service inventory) | read from the system |
+| Rule cards that fit each requirement | knowledge base, `rules/` | QA, from the standards |
+| Passages of the product's documentation and business rules | knowledge base, `product/` and `local/` | QA |
+| Approved examples for a similar requirement | knowledge base, `examples.yaml` | learned, approved by the QA |
+| Known pitfalls for a similar requirement | knowledge base, `pitfalls.yaml` | learned, approved by the QA |
+| The findings of the gate on its previous attempt | design gate, guardrails included | rules |
+
+The knowledge base on disk:
+
+```
+knowledge/
+  sources.yaml       the documents the rule cards cite
+  rules/*.yaml       rule cards (ISTQB, ISO, clean code, your own)
+  product/*.md       your product's documentation and business rules, versioned with the repo
+  local/             licensed documents, never committed
+  config.yaml        how the base is searched: embedder, weights, how many items of each kind
+  examples.yaml      approved scenarios, the patterns to keep            (learned)
+  pitfalls.yaml      mistakes not to repeat                              (learned)
+  feedback.yaml      how often each item helped or failed                (learned)
+  guardrails.yaml    checks added to the design gate after a mistake     (written by the QA)
+  proposals/         what the last runs suggest, waiting for a decision
+  ledger.jsonl       every decision: who, when, what, and the check it passed
+```
+
+**Embeddings.** Every item is embedded when the base is loaded, and so is the task of each
+retrieval. The score of an item is 60% word match and 40% embedding similarity (both in
+`config.yaml`), multiplied by its feedback weight. An example or a pitfall has a stricter bar:
+it is shown only for a requirement whose embedding is at least 0.4 similar to the one it was
+learned on (`learned_min_similarity`), so a pattern from one feature is not offered for another.
+
+| Embedder | What it is | Finds | Cost and risk |
+|----------|-----------|-------|---------------|
+| `hashing` (default) | Built in. Words and their three-letter pieces hashed into 512 dimensions | The same words and forms of a word: "refunds" finds a document that only says "refunding" | None. No model, no network, the same result every time |
+| `provider` | A real embedding model through litellm, cached in `knowledge/index.json` | Synonyms and paraphrases: "limit" finds "threshold" | One call per retrieval; results can change when the provider changes the model |
+
+The built-in embedder is not a language model and does not understand meaning. It is there so
+that the pipeline runs anywhere and a run can be reproduced. For a large or loosely worded
+documentation, switch to `provider` and run the retrieval evaluation again.
+
+**What a run teaches.**
+
+| Proposal | Comes from | After the QA approves it |
+|----------|-----------|--------------------------|
+| `example` | A scenario that passed the gate, passed in execution, was confirmed by the blind check, automated and verified, in a run whose pull request a person approved | Shown to the designer, as the pattern to follow, for requirements similar to the one it was written for |
+| `pitfall` | A finding of the design gate; a bug candidate the QA rejected as `test-error` or `requirement-unclear`; a pull request sent back with a comment | Shown to the designer before it writes scenarios for a similar requirement, with the rule that catches it |
+| `feedback` | The first design round: every item given to the designer "helped" if the round was approved, and "failed" if a rule it enforces was broken anyway | The item moves up or down in later retrievals, by at most 20% |
+| guardrail | Written by the QA from a pitfall that no gate rule catches | A new rule of the design gate, with its own id (`Q001`); the pitfall now names it |
+
+A guardrail is a regular expression over the text of the steps, in one of two forms: `forbid`
+(no step may match) and `require` (each listed requirement needs a scenario with a step that
+matches). It is the part of the gate the QA can extend without writing Python.
+
+**The checks before anything changes.**
+
+- A run that fails the integrity check teaches nothing: `collect` refuses it.
+- Examples come only from a run whose pull request a person approved.
+- A decision needs a named person; an agent's name is refused. A rejection needs a comment.
+- An approval is applied to a copy of the knowledge base first. The copy must load, and the
+  retrieval evaluation (`evals/knowledge.yaml`) must still pass; otherwise the approval is
+  refused and the proposal stays pending.
+- A guardrail must match the scenario its pitfall was learned from, and must not reject any
+  approved example or any known-good scenario set in `specs/`. Otherwise it is refused with
+  the scenario it would have rejected.
+- Every decision is appended to `knowledge/ledger.jsonl`, each entry carrying the hash of the
+  one before. `learn status` reports an edited or removed entry.
+- Each run records the hash of the knowledge base it used, and how many examples, pitfalls
+  and guardrails it had, in its first audit event.
+
+**Steps for the QA.**
+
+1. Write the product's rules down. Create a file per area in `knowledge/product/` (Markdown or
+   text): one topic per heading, the rule in plain sentences, the exact wording the product
+   shows, and what is deliberately out of scope. The bundled
+   `tessera-store-business-rules.md` is the model. This is what makes step 1 accurate: the
+   designer cannot test a rule nobody wrote.
+2. Check what the designer would receive for a requirement, before running anything:
+   `python -m qa_audit knowledge search "<the requirement's title and criteria>"`. If the right
+   passage is missing, the heading or the wording of the document is the first thing to fix.
+3. Choose the embedder in `knowledge/config.yaml`. Keep `hashing` to start. To use a model,
+   set `embedder: provider` and `model`, add the key to `.env`, run
+   `python -m qa_audit knowledge index`, then `knowledge eval`.
+4. After every run that reached a decision (triage done, pull request approved or sent back),
+   collect what it teaches: `python -m qa_audit learn collect runs/<run id>`.
+5. Read each proposal in `knowledge/proposals/`. Edit the `item` before approving: a pitfall
+   drafted from a gate finding is mechanical, and one written in your words works better.
+   Approve what should guide the designer, reject the rest with a reason.
+6. Approve few examples, on purpose: one good scenario per kind of requirement teaches more
+   than nine similar ones, and each one retrieved is paid for in tokens.
+7. For a pitfall with no rule behind it (the list under `caught_by` is empty), decide whether
+   it can be checked. If it can, add a guardrail from it with `learn guardrail --origin`. If
+   the first pattern is refused, the message names the good scenario it would have rejected:
+   narrow it.
+8. For a mistake that needs more than a pattern (a missing technique, a wrong level), write a
+   rule of the gate in Python, as described in section A, step 5.
+9. Review the learned files like code: they are versioned, and a change to them belongs in a
+   pull request. Delete an example when the product changed, and a pitfall when the skill or
+   a gate rule made it unnecessary.
+10. Add a case to `evals/knowledge.yaml` when an approved example or pitfall must be found for
+    a given kind of requirement, so a later change cannot silently lose it.
+11. Run `python -m qa_audit learn status` regularly: what is pending, which items keep failing
+    (candidates for rewording or removal), and whether the ledger is intact.
+
+**See it working.**
+
+```
+python -m qa_audit run specs/tessera-store.yaml --offline --inject missing-coverage
+python -m qa_audit learn collect runs/<run id>
+python -m qa_audit learn list
+python -m qa_audit learn approve <proposal id> --qa "Your Name"
+python -m qa_audit learn guardrail --pattern "should see \"(OK|Success)\"" --message "Assert the exact text the acceptance criterion states, never a generic OK" --qa "Your Name"
+python -m qa_audit learn status
+```
+
+The first run is sent back by the gate once; `collect` turns the two findings into pitfall
+proposals. After an approval, `knowledge search` returns the pitfall for the same requirement,
+and the next run's designer receives it under `known_pitfalls`. The guardrail line adds a check
+with no pitfall behind it; with `--origin PF-001` it is also tested against the scenario that
+pitfall was learned from.
+
+**Limits.** Proposals are drafted by rules, not by a model: the pipeline records what happened
+and where, and the QA supplies the judgement and the wording. A guardrail is a pattern over
+step text, so it can forbid or require a kind of step but cannot reason about a scenario.
+Feedback is counted on the designer's first round only, and one run is one vote, so it takes
+several runs to move an item. The loop changes the knowledge base; it never changes the
+skills, the gate's code or the model routing, which stay manual. The `provider` embedder is
+implemented and has not been run against a provider.
+
 ## What a run produces
 
 ```
-runs/20261201-135241-1c05/
+runs/20261201-144542-e446/
   00-intake/                        spec.yaml, model-routing.yaml (the rules this run was held to),
                                     db-baseline.json, ui-inventory.json, service-inventory.json (API contract
                                     and database schema), knowledge.json (the rule cards as used),
@@ -1300,6 +1483,11 @@ can make an agent misbehave. These are real runs:
 | A high-risk requirement is tested on its happy path only | Design gate, rule G021 | Round rejected asking for a scenario with a technique |
 | The engineer leaves a branch, a `print`, a CSS selector and unused fixtures (`--inject unclean-test`) | Clean code review, rules C002, C003, C004 and C006, before anything is executed | Round 1 rejected without being run, round 2 verified |
 | A rule card cites a source that is not registered, or a gate rule that does not exist | Knowledge loader | The run does not start |
+| The designer repeats a mistake the QA turned into a guardrail | Design gate, the guardrail's own rule (`Q001`) | Round rejected with the QA's message and the step that matched |
+| An agent's name is given as the approver of a proposal, or a guardrail is added without a name | Learning loop | Refused; nothing changes |
+| An approved proposal would break the knowledge base or lower its retrieval below the threshold | Regression check on a copy | Refused; the proposal stays pending |
+| A new guardrail does not catch the mistake it comes from, or would reject a known-good scenario | Guardrail test | Refused, naming the scenario |
+| Someone edits the ledger of decisions, or learns from a run that was changed | Hash chain of the ledger; integrity check of the run | `learn status` reports it; `learn collect` refuses the run |
 | A skill is missing, unused or malformed | Skill loader | The run does not start |
 | An agent is worse than its threshold on the evaluation set | `python -m qa_audit eval` | Exit code 1, with the failed cases and what the agent answered |
 | An agent needs retries or revision rounds | Cost auditor | The rework cost is reported and the agent gets a `REVIEW` recommendation |
@@ -1387,7 +1575,7 @@ The full catalog, with where each control is enforced and the test that proves i
 
 ## Status
 
-Verified, with 176 tests passing:
+Verified, with 194 tests passing:
 
 - the complete pipeline in offline mode: a real Chromium, a real SQLite database behind the
   system under test, real screenshots and snapshots, real pytest runs of the generated tests,
@@ -1421,6 +1609,15 @@ Verified, with 176 tests passing:
   cards stop the run; retrieval gives each agent only its own cards and is measured at 100%
   recall on 15 tasks; local documents are cut into passages; a run records the base and
   every retrieval
+- hybrid retrieval: the built-in embedder is deterministic and brings forms of a word
+  together; a document is found by similarity when it shares no exact word with the task;
+  the product documentation reaches the designer and not the engineer
+- the learning loop, end to end on real runs: gate findings and a rejected bug candidate
+  become pitfall proposals, the scenarios of an approved pull request become example
+  proposals, the first design round becomes feedback; nothing changes before a person
+  decides; an approved pitfall and example reach the designer of the next run; a guardrail
+  written from a pitfall is refused when it misses the mistake or hits a good scenario, and
+  once accepted it blocks the repeated mistake at the gate; the ledger detects an edit
 
 Not verified yet:
 
@@ -1445,8 +1642,14 @@ Not verified yet:
   What is verified is that the right cards are retrieved and that the gates enforce the rules
   they are linked to.
 - Retrieval on your requirements. The evaluation set was written together with the cards, so
-  100% says the mechanism works, not that your wording will find the right card. Lexical
-  retrieval misses synonyms that are not in a card's keywords.
+  100% says the mechanism works, not that your wording will find the right card. The built-in
+  embedder matches forms of a word, not synonyms; a synonym is found only if it is in an
+  item's keywords or if a provider model is configured.
+- The provider embedder. It is implemented through litellm and was never run: no key on the
+  machine this was built on.
+- Whether the examples and pitfalls make a model design better. They reach the prompt, and
+  the stand-in does not read them. What is verified is the loop around them: what is
+  proposed, that a person decides, the checks, and that the next run is given the result.
 - PDF ingestion of local documents: the code path needs `pypdf` and was not run.
 - Databases other than SQLite.
 - Filing the ticket in a real tracker. The ticket is written as a file; nothing is sent anywhere.
@@ -1462,7 +1665,7 @@ pytest
 ```
 
 The end-to-end file runs the whole pipeline once per test, in a real browser, and takes about
-fourteen minutes. `pytest --ignore=tests/test_pipeline_e2e.py` runs everything else in seconds.
+sixteen minutes. `pytest --ignore=tests/test_pipeline_e2e.py` runs everything else in seconds.
 
 Run the pipeline without an API key:
 
@@ -1562,7 +1765,12 @@ python -m qa_audit.fakedata specs/tessera-store.fields.yaml --tag qademo
 - [x] Test levels below the UI: API and integration executors, service evidence, `api` and `db` fixtures, mutation by withholding the response
 - [x] Knowledge base of rule cards (ISTQB, ISO 29119, ISO 25010, clean code) with deterministic retrieval, links to gate rules and its own evaluation
 - [x] Clean code review of the generated tests (C001 to C006)
-- [ ] Semantic retrieval (embeddings and a reranker) next to the lexical one, compared on the same evaluation set
+- [x] Hybrid retrieval with embeddings, product documentation as passages, and a learning loop: examples, pitfalls, feedback and QA-written guardrails, each approved by a person and checked before it takes effect
+- [ ] Run the provider embedder and a reranker, compared with the built-in one on the same evaluation set
+- [ ] Proposals drafted by a model (the wording of a pitfall, a first guardrail pattern), still decided by the QA and still tested
+- [ ] Guardrails beyond patterns: conditions on tags, levels and expected values
+- [ ] Learning for the other agents: disputed results for the executor, rejected rounds for the engineer
+- [ ] Retire proposals: suggest removing an item that keeps failing
 - [ ] A reviewed-cards-only mode: refuse to give an agent a card nobody signed
 - [ ] Import the API contract from an OpenAPI file, and contract tests against it
 - [ ] Authentication, headers and query strings in the API sentences

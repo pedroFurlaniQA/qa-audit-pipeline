@@ -1,0 +1,17 @@
+# How the knowledge base is searched. Owned by the QA engineer.
+retrieval:
+  # hashing  -> built in: no model, no network, the same result every time. It matches words and
+  #             their forms ("refund", "refunded"), not meanings.
+  # provider -> a real embedding model through litellm. Set `model`, add the provider's API key to
+  #             .env and run `python -m qa_audit knowledge index` once. It finds synonyms; it costs
+  #             a call per retrieval, and its results can change when the provider changes the model.
+  embedder: hashing
+  model: ""                 # for example openai/text-embedding-3-small
+  lexical_weight: 0.6       # share of the word match (BM25) in the score
+  semantic_weight: 0.4      # share of the embedding similarity
+  min_similarity: 0.25      # an item that shares no word with the task needs at least this similarity
+  learned_min_similarity: 0.4   # an example or a pitfall is shown only for a requirement at least this similar
+  passages: 2               # per retrieval: passages of the QA's documents
+  examples: 2               # per retrieval: approved examples
+  pitfalls: 2               # per retrieval: known pitfalls
+  passages_for: [test-designer, bug-analyst]   # who reads the product documentation

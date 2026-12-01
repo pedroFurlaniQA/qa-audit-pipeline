@@ -15,6 +15,8 @@ from conftest import ROOT, ROUTING
 
 from qa_audit.audit import verify_run
 from qa_audit.gherkin import parse
+from qa_audit.knowledge import DEFAULT_KNOWLEDGE_DIR, load_knowledge
+from qa_audit.learning import LearningRefused, add_guardrail, collect, decide, pending, status, verify_ledger
 from qa_audit.offline import OfflineLLM
 from qa_audit.routing import load_routing
 from qa_audit.run import (
@@ -26,6 +28,8 @@ from qa_audit.run import (
     run_status,
 )
 from qa_audit.skills import DEFAULT_SKILLS_DIR, load_skills
+from qa_audit.spec import load_spec
+from qa_audit.stages.design import requirement_query
 
 
 def events_of(events: list[dict], name: str) -> list[dict]:
@@ -340,7 +344,7 @@ def test_the_run_records_the_skills_and_the_ui_inventory_it_used(normal):
     started = events_of(events, "run.started")[0]
     assert set(started["agent_skills"]) == {"test-designer", "manual-executor", "execution-checker", "bug-analyst",
                                             "automation-engineer"}
-    assert "step-vocabulary" in started["agent_skills"]["test-designer"] and len(started["skills"]) == 14
+    assert "step-vocabulary" in started["agent_skills"]["test-designer"] and len(started["skills"]) == 15
     assert all(len(skill["sha256"]) == 64 for skill in started["skills"].values())
     inventory = load(run_dir, "00-intake/ui-inventory.json")
     assert {"kind": "button", "name": "Create account"} in inventory["register"]
@@ -500,8 +504,116 @@ def test_the_agents_are_given_the_standards_that_fit_their_task_and_the_run_reco
     assert {entry["agent"] for entry in retrieved} == {"test-designer", "bug-analyst", "automation-engineer"}
     started = events_of(events, "run.started")[0]
     used = load(run_dir, "00-intake/knowledge.json")
-    assert started["knowledge_sha256"] == used["knowledge_sha256"] and started["knowledge_cards"] == len(used["cards"])
+    assert started["knowledge_sha256"] == used["knowledge_sha256"] and started["knowledge_cards"] == sum(card["kind"] == "card" for card in used["cards"])
     pull_request = (run_dir / "11-pr/PR.md").read_text(encoding="utf-8")
     assert "## Standards applied" in pull_request
     assert "| KB-CTFL-BOUNDARY | ISTQB-CTFL | 4.2.2 | test-designer | G016, G017 |" in pull_request
     assert "have not been signed off by a person" in pull_request
+
+
+# --- the learning loop: right answers kept, mistakes turned into rules, every change decided by a person ---
+
+def knowledge_copy(tmp_path):
+    target = tmp_path / "knowledge"
+    shutil.copytree(DEFAULT_KNOWLEDGE_DIR, target, ignore=shutil.ignore_patterns("local", "proposals", "ledger.jsonl"))
+    return target
+
+
+def spied(feature_text, seen):
+    scripted = OfflineLLM(feature_text)
+
+    def spy(messages, **kwargs):
+        content = messages[1]["content"]
+        seen.setdefault(kwargs["agent"], []).append(json.loads(content if isinstance(content, str) else content[0]["text"]))
+        return scripted(messages, **kwargs)
+
+    return spy
+
+
+def test_a_mistake_caught_by_the_gate_becomes_a_pitfall_the_designer_is_told_about_next_time(offline_run, tmp_path):
+    base = knowledge_copy(tmp_path)
+    run_dir, summary, _, _ = offline_run("missing-coverage", knowledge=base)  # round 1 leaves REQ-005 half tested
+    assert summary["design_rounds"] == 2
+    proposals = {p["item"].get("rule"): p for p in collect(run_dir, base) if p["kind"] == "pitfall"}
+    assert set(proposals) == {"G011", "G019"} and "REQ-005" in proposals["G019"]["item"]["mistake"]
+    assert "Client systems can register a customer through the API" in proposals["G019"]["item"]["when"]
+    # a proposal is only a file: the knowledge base is untouched until a person decides
+    assert load_knowledge(base).record()["knowledge_pitfalls"] == 0 and collect(run_dir, base) == []
+    with pytest.raises(LearningRefused, match="named human"):
+        decide(proposals["G019"]["id"], "test-designer", True, knowledge_dir=base)
+
+    entry = decide(proposals["G019"]["id"], "Bia Ramos", True, knowledge_dir=base)
+    assert (entry["item"], entry["action"], entry["recall"]) == ("PF-001", "approved", 1.0)
+    decide(proposals["G011"]["id"], "Bia Ramos", False, "Covered by the gate's own message.", knowledge_dir=base)
+    learned = load_knowledge(base)
+    assert learned.record()["knowledge_pitfalls"] == 1 and learned.cards["PF-001"].enforced_by == ("G019",)
+    requirement = load_spec(ROOT / "specs" / "tessera-store.yaml").requirement("REQ-005")
+    assert "PF-001" in [card.id for card, _ in learned.retrieve("test-designer", requirement_query(requirement))]
+
+    # the next run: the designer is given the pitfall for the requirement it was learned on (stopped at the gate to keep it short)
+    seen: dict = {}
+    _, _, events, _ = offline_run(chat=spied("Feature: nothing yet\n", seen), knowledge=base, max_design_rounds=1)
+    pitfalls = seen["test-designer"][0]["known_pitfalls"]
+    assert [(p["id"], p["retrieved_for"], p["caught_by"]) for p in pitfalls] == [("PF-001", "REQ-005", ["G019"])]
+    assert events_of(events, "run.started")[0]["knowledge_pitfalls"] == 1
+    assert verify_ledger(base) == [] and status(base)["decisions"] == 2
+
+
+def test_a_mistake_only_a_person_saw_becomes_a_guardrail_and_approved_scenarios_become_examples(offline_run, tmp_path):
+    base = knowledge_copy(tmp_path)
+    run_dir, _, _, _ = offline_run(knowledge=base)
+    comment = "The scenario is wrong about the limit: do not test exactly 100.00 until the product owner settles the rule."
+    record_triage(run_dir, "BUG-001", "Bia Ramos", "REJECTED", "test-error", comment=comment)
+    record_review(run_dir, "Ana Souza", "APPROVED")
+
+    proposals = collect(run_dir, base)
+    by_kind = {kind: [p for p in proposals if p["kind"] == kind] for kind in ("example", "pitfall", "feedback")}
+    assert (len(by_kind["example"]), len(by_kind["pitfall"]), len(by_kind["feedback"])) == (9, 1, 1)
+    assert all("Ana Souza approved the pull request" in p["why"] for p in by_kind["example"])  # only what a person signed off
+    assert "TC-005" not in " ".join(p["item"]["source"] for p in by_kind["example"])  # the failed scenario is no example
+
+    pitfall = decide(by_kind["pitfall"][0]["id"], "Bia Ramos", True, knowledge_dir=base)["item"]
+    below = next(p for p in by_kind["example"] if "TC-004" in p["item"]["source"])
+    example = decide(below["id"], "Bia Ramos", True, knowledge_dir=base)["item"]
+    assert (pitfall, example) == ("PF-001", "EX-001")
+    assert by_kind["feedback"][0]["item"]["deltas"]["KB-CTFL-BOUNDARY"] == {"helped": 1}  # the design passed first time
+    decide(by_kind["feedback"][0]["id"], "Bia Ramos", True, knowledge_dir=base)
+    assert load_knowledge(base).boost("KB-CTFL-BOUNDARY") > 1 and len(pending(base)) == 8
+
+    # the gate did not catch this mistake, so the QA writes a guardrail from the pitfall. It is tested before it is accepted.
+    known_good = (ROOT / "specs" / "tessera-store.offline.feature",)
+    with pytest.raises(LearningRefused, match="would not have caught the mistake"):
+        add_guardrail("Bia Ramos", "forbid", r'types "250\.00"', "m", origin="PF-001", knowledge_dir=base)
+    with pytest.raises(LearningRefused, match="would reject EX-001, which is known to be good"):
+        add_guardrail("Bia Ramos", "forbid", r"Order subtotal", "m", origin="PF-001", knowledge_dir=base)
+    with pytest.raises(LearningRefused, match="would reject tessera-store.offline.feature"):
+        add_guardrail("Bia Ramos", "forbid", r'types "100\.00"', "m", origin="PF-001", known_good=known_good, knowledge_dir=base)
+    with pytest.raises(LearningRefused, match="named human"):
+        add_guardrail("bug-analyst", "forbid", r'types "100\.00"', "m", origin="PF-001", knowledge_dir=base)
+    entry = add_guardrail("Bia Ramos", "forbid", r'types "100\.00"', "Do not test exactly 100.00 until the rule is settled",
+                          origin="PF-001", knowledge_dir=base)
+    learned = load_knowledge(base)
+    assert entry["item"] == "Q001" and learned.cards["PF-001"].enforced_by == ("Q001",)  # the pitfall now has a rule behind it
+
+    # the next run: the designer is shown the example and the pitfall, and the gate now rejects the repeated mistake
+    seen: dict = {}
+    run_two, summary, events, _ = offline_run(chat=spied(FEATURE_TEXT, seen), knowledge=base, max_design_rounds=1)
+    payload = seen["test-designer"][0]
+    assert [(e["id"], e["retrieved_for"]) for e in payload["approved_examples"]] == [("EX-001", "REQ-003")]
+    assert "99.99" in payload["approved_examples"][0]["scenario"]
+    assert [p["id"] for p in payload["known_pitfalls"]] == ["PF-001"] and payload["known_pitfalls"][0]["instead"] == comment
+    findings = load(run_two, "01-design/round-1/review.json")["findings"]
+    assert [(f["rule"], f["scenario"]) for f in findings] == [("Q001", "TC-005")]
+    assert summary["status"] == "BLOCKED" and events_of(events, "run.started")[0]["knowledge_guardrails"] == 1
+    assert load(run_two, "00-intake/knowledge.json")["guardrails"][0]["origin"] == "PF-001"
+
+    # every decision is on record, in order, and the record cannot be edited quietly
+    assert [e["action"] for e in status(base)["last"]] == ["approved", "approved", "approved", "guardrail-added"]
+    assert verify_ledger(base) == []
+    ledger = base / "ledger.jsonl"
+    ledger.write_text(ledger.read_text(encoding="utf-8").replace("Bia Ramos", "Someone Else", 1), encoding="utf-8")
+    assert verify_ledger(base) == ["ledger entry 1 was changed, removed or inserted"]
+    # nothing is learned from a run that was changed after the fact
+    (run_dir / "04-report/test-report.md").write_text("edited", encoding="utf-8")
+    with pytest.raises(LearningRefused, match="integrity check"):
+        collect(run_dir, base)

@@ -42,12 +42,15 @@ def build_payload(spec: Spec, inventory: dict, feedback: list[dict], standards: 
 def make_designer(ctx: Context):
     def test_designer(state: dict) -> dict:
         round_ = state.get("design_round", 0) + 1
-        standards: dict[str, dict] = {}
-        for requirement in ctx.spec.requirements:  # retrieved per requirement, so each one gets the rules that fit it
-            for card in ctx.standards("test-designer", requirement_query(requirement)):
-                standards.setdefault(card["id"], card)
+        found: dict[str, dict] = {}
+        for requirement in ctx.spec.requirements:  # retrieved per requirement, so each one gets what fits it
+            for item in ctx.standards("test-designer", requirement_query(requirement)):
+                found.setdefault(item["id"], item | {"retrieved_for": requirement["id"]})
+        learned = {kind: [item for item in found.values() if item.get("kind") == kind] for kind in ("example", "pitfall")}
         payload = build_payload(ctx.spec, state.get("ui_inventory", {}), state.get("design_findings", []),
-                                list(standards.values()))
+                                [item for item in found.values() if "kind" not in item])
+        # what earlier runs taught, approved by the QA: patterns to follow and mistakes not to repeat
+        payload["approved_examples"], payload["known_pitfalls"] = learned["example"], learned["pitfall"]
         payload["database_tables"] = state.get("db_schema") or {}
         text = ctx.ask("test-designer", payload, _feature_text)
         ctx.store.write("test-designer", f"01-design/round-{round_}/feature.feature", text + "\n")
@@ -63,7 +66,7 @@ def make_design_gate(ctx: Context):
         try:
             feature = parse(state["feature_text"])
             findings = lint(feature, ctx.spec, ctx.skills.vocabulary, state.get("ui_inventory"),
-                            state.get("db_schema"))
+                            state.get("db_schema"), ctx.knowledge.guardrails if ctx.knowledge else ())
             scenarios = [scenario.as_dict() for scenario in feature.scenarios]
         except GherkinError as exc:
             findings = [{"rule": "G000", "scenario": "-", "message": str(exc)}]

@@ -1,0 +1,8 @@
+# Known pitfalls: mistakes made in earlier runs, kept so they are not made again. Each one comes
+# from a finding of the design gate, from a bug candidate the QA rejected as a test error or an
+# unclear requirement, or from a pull request a reviewer sent back.
+#
+# Nothing is added here by an agent: see `python -m qa_audit learn`. `rule` names the gate rule or
+# the guardrail that catches the mistake; a pitfall without one is caught by nobody but a person,
+# and is a candidate for a guardrail (`python -m qa_audit learn guardrail --origin PF-001 ...`).
+pitfalls: []

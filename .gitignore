@@ -9,3 +9,4 @@ dist/
 .data/
 evals/results/
 knowledge/local/
+knowledge/index.json

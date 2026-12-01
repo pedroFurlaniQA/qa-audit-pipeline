@@ -1,8 +1,12 @@
 {
   "knowledge_cards": 40,
-  "knowledge_passages": 0,
+  "knowledge_passages": 5,
+  "knowledge_examples": 0,
+  "knowledge_pitfalls": 0,
+  "knowledge_guardrails": 0,
+  "knowledge_embedder": "hashing-v1",
   "knowledge_unreviewed": 40,
-  "knowledge_sha256": "da23ea03e69ee65cf926374dd54668408e709f6c8d5ea2b54b068e87cc80b24d",
+  "knowledge_sha256": "a6a01d5fb91fa8f5cbc9a24eedef00bf86ac4bd225ddc7bb054d4e63073181bb",
   "sources": {
     "ISTQB-CTFL": {
       "title": "ISTQB Certified Tester Foundation Level Syllabus",
@@ -69,9 +73,11 @@
       "checked": "not compared with the page when the cards were written"
     }
   },
+  "guardrails": [],
   "cards": [
     {
       "id": "KB-CC-NAMES",
+      "kind": "card",
       "source": "CLEAN-CODE",
       "section": "Chapter 2, Meaningful Names",
       "topic": "Names that say what the test checks",
@@ -85,6 +91,7 @@
     },
     {
       "id": "KB-CC-SMALL",
+      "kind": "card",
       "source": "CLEAN-CODE",
       "section": "Chapter 3, Functions",
       "topic": "Small functions that do one thing",
@@ -99,6 +106,7 @@
     },
     {
       "id": "KB-CC-ONE-CONCEPT",
+      "kind": "card",
       "source": "CLEAN-CODE",
       "section": "Chapter 9, Unit Tests",
       "topic": "One concept per test, no logic in tests",
@@ -112,6 +120,7 @@
     },
     {
       "id": "KB-CC-FIRST",
+      "kind": "card",
       "source": "CLEAN-CODE",
       "section": "Chapter 9, Unit Tests",
       "topic": "Fast, independent, repeatable, self-validating tests",
@@ -127,6 +136,7 @@
     },
     {
       "id": "KB-CC-DUPLICATION",
+      "kind": "card",
       "source": "CLEAN-CODE",
       "section": "Chapter 17, Smells and Heuristics",
       "topic": "No duplication",
@@ -141,6 +151,7 @@
     },
     {
       "id": "KB-CC-DEAD-CODE",
+      "kind": "card",
       "source": "CLEAN-CODE",
       "section": "Chapter 17, Smells and Heuristics",
       "topic": "No dead code and no leftovers",
@@ -155,6 +166,7 @@
     },
     {
       "id": "KB-TAE-LAYERS",
+      "kind": "card",
       "source": "ISTQB-TAE",
       "section": "3.1.3",
       "topic": "Layering of test automation frameworks",
@@ -169,6 +181,7 @@
     },
     {
       "id": "KB-TAE-MAINTAINABILITY",
+      "kind": "card",
       "source": "ISTQB-TAE",
       "section": "4.3.1",
       "topic": "Maintainability of the test automation solution",
@@ -183,6 +196,7 @@
     },
     {
       "id": "KB-TAE-API",
+      "kind": "card",
       "source": "ISTQB-TAE",
       "section": "5.1.3",
       "topic": "Test automation for an API",
@@ -197,6 +211,7 @@
     },
     {
       "id": "KB-PW-LOCATORS",
+      "kind": "card",
       "source": "PLAYWRIGHT-DOCS",
       "section": "Best Practices",
       "topic": "User-facing locators and web-first assertions",
@@ -211,6 +226,7 @@
     },
     {
       "id": "KB-29119-PROCESS",
+      "kind": "card",
       "source": "ISO-29119-2",
       "section": "8",
       "topic": "Dynamic test processes",
@@ -220,6 +236,7 @@
     },
     {
       "id": "KB-29119-TEST-CASE",
+      "kind": "card",
       "source": "ISO-29119-3",
       "section": "8.3",
       "topic": "Test case specification",
@@ -237,6 +254,7 @@
     },
     {
       "id": "KB-29119-TEST-DATA",
+      "kind": "card",
       "source": "ISO-29119-3",
       "section": "8.5",
       "topic": "Test data requirements",
@@ -252,6 +270,7 @@
     },
     {
       "id": "KB-29119-INCIDENT",
+      "kind": "card",
       "source": "ISO-29119-3",
       "section": "8.11",
       "topic": "Test incident report",
@@ -263,6 +282,7 @@
     },
     {
       "id": "KB-29119-TECHNIQUES",
+      "kind": "card",
       "source": "ISO-29119-4",
       "section": "5.2",
       "topic": "Specification-based test design techniques",
@@ -277,6 +297,7 @@
     },
     {
       "id": "KB-25010-FUNCTIONAL",
+      "kind": "card",
       "source": "ISO-25010",
       "section": "Functional suitability",
       "topic": "Functional suitability",
@@ -292,6 +313,7 @@
     },
     {
       "id": "KB-25010-SECURITY",
+      "kind": "card",
       "source": "ISO-25010",
       "section": "Security",
       "topic": "Security of test assets",
@@ -307,6 +329,7 @@
     },
     {
       "id": "KB-25010-MAINTAINABILITY",
+      "kind": "card",
       "source": "ISO-25010",
       "section": "Maintainability",
       "topic": "Maintainability of test code",
@@ -325,6 +348,7 @@
     },
     {
       "id": "KB-CTFL-EXHAUSTIVE",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "1.3",
       "topic": "Exhaustive testing is impossible",
@@ -336,6 +360,7 @@
     },
     {
       "id": "KB-CTFL-EARLY",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "2.1.5",
       "topic": "Shift left, test early",
@@ -347,6 +372,7 @@
     },
     {
       "id": "KB-CTFL-TRACEABILITY",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "1.4.4",
       "topic": "Traceability between the test basis and testware",
@@ -366,6 +392,7 @@
     },
     {
       "id": "KB-CTFL-INDEPENDENCE",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "1.5.3",
       "topic": "Independence of testing",
@@ -375,6 +402,7 @@
     },
     {
       "id": "KB-CTFL-LEVELS",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "2.2.1",
       "topic": "Test levels",
@@ -390,6 +418,7 @@
     },
     {
       "id": "KB-CTFL-TYPES",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "2.2.2",
       "topic": "Test types",
@@ -401,6 +430,7 @@
     },
     {
       "id": "KB-CTFL-REGRESSION",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "2.2.3",
       "topic": "Confirmation testing and regression testing",
@@ -412,6 +442,7 @@
     },
     {
       "id": "KB-CTFL-EQUIVALENCE",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "4.2.1",
       "topic": "Equivalence partitioning",
@@ -425,6 +456,7 @@
     },
     {
       "id": "KB-CTFL-BOUNDARY",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "4.2.2",
       "topic": "Boundary value analysis",
@@ -439,6 +471,7 @@
     },
     {
       "id": "KB-CTFL-DECISION-TABLE",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "4.2.3",
       "topic": "Decision table testing",
@@ -450,6 +483,7 @@
     },
     {
       "id": "KB-CTFL-STATE-TRANSITION",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "4.2.4",
       "topic": "State transition testing",
@@ -461,6 +495,7 @@
     },
     {
       "id": "KB-CTFL-ERROR-GUESSING",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "4.4.1",
       "topic": "Error guessing",
@@ -475,6 +510,7 @@
     },
     {
       "id": "KB-CTFL-EXPLORATORY",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "4.4.2",
       "topic": "Exploratory testing",
@@ -486,6 +522,7 @@
     },
     {
       "id": "KB-CTFL-ACCEPTANCE-CRITERIA",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "4.5.2",
       "topic": "Acceptance criteria",
@@ -500,6 +537,7 @@
     },
     {
       "id": "KB-CTFL-ATDD",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "4.5.3",
       "topic": "Acceptance test-driven development",
@@ -514,6 +552,7 @@
     },
     {
       "id": "KB-CTFL-ENTRY-EXIT",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "5.1.3",
       "topic": "Entry criteria and exit criteria",
@@ -527,6 +566,7 @@
     },
     {
       "id": "KB-CTFL-PRIORITISATION",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "5.1.5",
       "topic": "Test case prioritization",
@@ -538,6 +578,7 @@
     },
     {
       "id": "KB-CTFL-PYRAMID",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "5.1.6",
       "topic": "Test pyramid",
@@ -552,6 +593,7 @@
     },
     {
       "id": "KB-CTFL-RISK",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "5.2.3",
       "topic": "Product risk analysis",
@@ -565,6 +607,7 @@
     },
     {
       "id": "KB-CTFL-TEST-REPORT",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "5.3.2",
       "topic": "Purpose, content and audience for test reports",
@@ -574,6 +617,7 @@
     },
     {
       "id": "KB-CTFL-DEFECT-REPORT",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "5.5",
       "topic": "Defect management",
@@ -585,6 +629,7 @@
     },
     {
       "id": "KB-CTFL-AUTOMATION-RISKS",
+      "kind": "card",
       "source": "ISTQB-CTFL",
       "section": "6.2",
       "topic": "Benefits and risks of test automation",
@@ -597,6 +642,56 @@
         "A010",
         "A011"
       ],
+      "reviewed_by": ""
+    },
+    {
+      "id": "DOC-tessera-store-business-rules-001",
+      "kind": "passage",
+      "source": "tessera-store-business-rules.md",
+      "section": "Tessera Store: business rules",
+      "topic": "Tessera Store: business rules",
+      "agents": [],
+      "enforced_by": [],
+      "reviewed_by": ""
+    },
+    {
+      "id": "DOC-tessera-store-business-rules-002",
+      "kind": "passage",
+      "source": "tessera-store-business-rules.md",
+      "section": "Free shipping threshold",
+      "topic": "Free shipping threshold",
+      "agents": [],
+      "enforced_by": [],
+      "reviewed_by": ""
+    },
+    {
+      "id": "DOC-tessera-store-business-rules-003",
+      "kind": "passage",
+      "source": "tessera-store-business-rules.md",
+      "section": "Login and failed attempts",
+      "topic": "Login and failed attempts",
+      "agents": [],
+      "enforced_by": [],
+      "reviewed_by": ""
+    },
+    {
+      "id": "DOC-tessera-store-business-rules-004",
+      "kind": "passage",
+      "source": "tessera-store-business-rules.md",
+      "section": "Customer registration and the welcome email",
+      "topic": "Customer registration and the welcome email",
+      "agents": [],
+      "enforced_by": [],
+      "reviewed_by": ""
+    },
+    {
+      "id": "DOC-tessera-store-business-rules-005",
+      "kind": "passage",
+      "source": "tessera-store-business-rules.md",
+      "section": "Cart counter wording",
+      "topic": "Cart counter wording",
+      "agents": [],
+      "enforced_by": [],
       "reviewed_by": ""
     }
   ]

@@ -5,6 +5,7 @@ import pytest
 import yaml
 
 from qa_audit.config import Settings
+from qa_audit.knowledge import DEFAULT_KNOWLEDGE_DIR
 from qa_audit.offline import OfflineLLM
 from qa_audit.run import run_pipeline
 from qa_audit.skills import load_skills
@@ -30,12 +31,12 @@ def skills():
 def offline_run(tmp_path_factory):
     """Run the whole pipeline offline (real browser, real database, real pytest) on a throwaway database.
     Returns (run_dir, summary, events, database path)."""
-    def run(*inject: str, chat=None, spec=SPEC, routing=ROUTING, **settings):
+    def run(*inject: str, chat=None, spec=SPEC, routing=ROUTING, knowledge=DEFAULT_KNOWLEDGE_DIR, **settings):
         events: list[dict] = []
         database = tmp_path_factory.mktemp("db") / "store.db"
         run_dir, summary = run_pipeline(spec, tmp_path_factory.mktemp("runs"), chat or OfflineLLM(FEATURE, inject),
                                         Settings(**settings), routing, on_event=events.append, mode="offline",
-                                        database=database)
+                                        database=database, knowledge_dir=knowledge)
         return run_dir, summary, events, database
 
     return run

@@ -67,7 +67,10 @@ def run_pipeline(spec_path: Path, runs_dir: Path, chat: ChatFn, settings: Settin
     # the knowledge base exactly as this run used it: every card, where it comes from and who reviewed it
     store.write_json("standards-librarian", "00-intake/knowledge.json", {
         **knowledge.record(), "sources": knowledge.sources,
-        "cards": [{"id": card.id, "source": card.source, "section": card.section, "topic": card.topic,
+        "guardrails": [{"id": g.id, "kind": g.kind, "pattern": g.pattern.pattern, "message": g.message,
+                        "requirements": list(g.requirements), "origin": g.origin, "approved_by": g.approved_by}
+                       for g in knowledge.guardrails],
+        "cards": [{"id": card.id, "kind": card.kind, "source": card.source, "section": card.section, "topic": card.topic,
                    "agents": list(card.agents), "enforced_by": list(card.enforced_by), "reviewed_by": card.reviewed_by}
                   for card in knowledge.cards.values()]})
     with _serve(spec) as base_url:

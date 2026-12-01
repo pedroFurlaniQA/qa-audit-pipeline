@@ -1,0 +1,10 @@
+# Guardrails added by the QA to the design gate, each one after a mistake the gate did not catch.
+#
+#   forbid   no step may match `pattern` (in every scenario, or only those of `requirements`)
+#   require  each requirement listed needs a scenario with a step that matches `pattern`
+#
+# `pattern` is a regular expression matched, ignoring case, against the text of each step.
+# A guardrail is added with `python -m qa_audit learn guardrail`, which tests it first: it must
+# reject the scenario its pitfall was learned from, and must not reject any approved example or
+# any known-good scenario set in specs/. A finding carries the guardrail's id (Q001) as its rule.
+guardrails: []
