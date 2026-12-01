@@ -5,6 +5,7 @@ needs to decide: what is being added, what was checked and how, what is still op
 to verify that nothing was changed after the fact.
 """
 from ..context import Context
+from .cost import money
 from .report import coverage_rows, table
 
 ACTOR = "pr-builder"
@@ -40,6 +41,46 @@ def make_pr_builder(ctx: Context):
             files, verified = "No files to add.", "Not applicable."
 
         defects = report["defects"]
+
+        cleanup, cleanup_audit = state.get("cleanup"), state.get("cleanup_audit")
+        if cleanup_audit:
+            created = cleanup["rows_created_by_the_run"]
+            deleted = {rule["table"]: rule["deleted"] for rule in cleanup["deleted"]}
+            before, after = cleanup_audit["rows_before_the_run"], cleanup_audit["rows_after_cleanup"]
+            cleanup_text = table(
+                ["Table", "Rows created by the run", "Deleted", "Rows before the run", "Rows after cleanup"],
+                [[name, created.get(name, 0), deleted.get(name, 0), before.get(name, 0), after.get(name, 0)]
+                 for name in sorted(after)]
+            ) + (f'\n\nVerified by `cleanup-auditor` through a read-only connection: no row carrying the run tag '
+                 f'`{cleanup_audit["run_tag"]}` is left in any table, and every table is back to its size before the run. '
+                 "The scenarios, evidence, report and automated tests stay in the run directory; the database keeps "
+                 "nothing from this run.")
+        else:
+            cleanup_text = "The spec declares no database, so there was nothing to clean."
+
+        cost = state["cost"]
+        cost_text = (
+            f'{cost["calls"]} model calls, {money(cost["total_usd"])} of a {money(cost["budget_usd"])} budget. '
+            f'The same calls with every agent on the {cost["baseline_tier"]} tier would have cost '
+            f'{money(cost["baseline_usd"])}: routing saved {cost["saved_pct"]:.0f}%. '
+            f'Spent on rework: {money(cost["rework_usd"])}.'
+            + (" Token counts are estimates in offline mode." if cost["estimated"] else "") + "\n\n"
+            + table(["Agent", "Tier", "Calls", "Rejected", "Cost", "Recommendation"],
+                    [[row["agent"], row["tier"], row["calls"], row["rejected"], money(row["cost_usd"]), row["action"]]
+                     for row in cost["by_agent"]])
+            + "\n\nFull breakdown and the basis of each recommendation: `09-cost/cost-report.md`."
+        )
+
+        gaps, stale = state.get("field_gaps", []), state.get("stale_fields", [])
+        gap_parts = []
+        if gaps:
+            gap_parts.append("Inputs found in the system that the field catalog does not mention. Proposed entries are in "
+                             "`00-intake/field-proposals.yaml`; add them to the catalog or list them as not generated.\n\n"
+                             + table(["Page", "Input", "Type"], [[gap["page"], gap["label"], gap["kind"]] for gap in gaps]))
+        if stale:
+            gap_parts.append("Catalog entries whose input was not found on its page: " + ", ".join(f"`{name}`" for name in stale) + ".")
+        gaps_text = "\n\n".join(gap_parts) or ("None. Every input of the system is in the field catalog or explicitly "
+                                               "listed as not generated.")
         sections = [
             f"# test(e2e): automated regression tests for {ctx.spec.feature}",
             "## Summary",
@@ -59,6 +100,12 @@ def make_pr_builder(ctx: Context):
             table(["Defect", "Severity", "Requirement", "Title"],
                   [[f'`04-report/defects/{d["id"]}.md`', d["severity"], d["requirement"], d["title"]] for d in defects])
             if defects else "None.",
+            "## Test data cleanup",
+            cleanup_text,
+            "## Model usage and cost",
+            cost_text,
+            "## Setup gaps for the QA engineer",
+            gaps_text,
             "## Traceability",
             table(["Requirement", "Risk", "Criterion", "Test cases", "Manual result", "Automation"],
                   coverage_rows(ctx, results, automation)),
@@ -70,6 +117,10 @@ def make_pr_builder(ctx: Context):
                 "- The generated tests passed the static review before any of them was executed.",
                 f"- The suite passed {verification['runs']} consecutive runs." if verification else "- No automation in this run.",
                 "- No agent wrote outside its own area, and no artifact was overwritten.",
+                "- Generated field values came from the QA's field catalog, not from a model or a database.",
+                ("- The test data created by the run was deleted and the database was verified clean."
+                 if cleanup_audit else "- No database in this run."),
+                f'- Every model call was metered against a budget of {money(cost["budget_usd"])}.',
             ]),
             "## Integrity",
             f"Audit trail head when this package was built: `{ctx.audit.head}`.\n\n"
@@ -80,6 +131,8 @@ def make_pr_builder(ctx: Context):
                 "- [ ] Each automated test asserts the expected result of its scenario, nothing weaker.",
                 "- [ ] The open defects are real and correctly prioritised.",
                 "- [ ] The scenarios held back from automation have an owner.",
+                "- [ ] The setup gaps, if any, have been added to the field catalog or declared as not generated.",
+                "- [ ] The cost recommendations have an owner, or a reason to keep the current routing.",
                 "- [ ] `verify` reports the run as intact.",
             ]),
             "## Decision",
@@ -87,8 +140,8 @@ def make_pr_builder(ctx: Context):
             '--approve --reviewer "Your Name"\n'
             f'python -m qa_audit review runs/{ctx.audit.run_id} --request-changes --reviewer "Your Name" --comment "..."\n```',
         ]
-        ctx.store.write(ACTOR, "08-pr/PR.md", "\n\n".join(sections) + "\n")
+        ctx.store.write(ACTOR, "10-pr/PR.md", "\n\n".join(sections) + "\n")
         ctx.audit.record(ACTOR, "pr.prepared", automated=approved, held=[decision["tc"] for decision in held])
-        return {"pr": "08-pr/PR.md"}
+        return {"pr": "10-pr/PR.md"}
 
     return pr_builder

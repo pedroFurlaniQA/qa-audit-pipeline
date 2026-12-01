@@ -1,12 +1,12 @@
 # Test report: Tessera Store
 
-Run `20261201-092750-a57a`. Spec `tessera-store.yaml`. Scenarios designed in round 1, executed manually in a real browser, each expected result re-judged blind by an independent checker.
+Run `20261201-105615-60b1`. Spec `tessera-store.yaml`. Scenarios designed in round 1, executed manually in a real browser, each expected result re-judged blind by an independent checker.
 
 ## Summary
 
 | Scenarios | PASS | FAIL | DISPUTED | BLOCKED | INVALID EVIDENCE | Defects opened |
 |---|---|---|---|---|---|---|
-| 5 | 4 | 1 | 0 | 0 | 0 | 1 |
+| 6 | 5 | 1 | 0 | 0 | 0 | 1 |
 
 ## Results
 
@@ -17,6 +17,7 @@ Run `20261201-092750-a57a`. Spec `tessera-store.yaml`. Scenarios designed in rou
 | TC-003 | Adding a product updates the cart | REQ-002 | AC-002-1 | passed | CONFIRMED_PASS | **PASS** |  |
 | TC-004 | An order just below the threshold pays flat shipping | REQ-003 | AC-003-1 | passed | CONFIRMED_PASS | **PASS** |  |
 | TC-005 | An order of exactly the threshold ships free | REQ-003 | AC-003-2 | failed | CONFIRMED_FAIL | **FAIL** | DEF-001 |
+| TC-006 | A visitor creates a customer account | REQ-004 | AC-004-1 | passed | CONFIRMED_PASS | **PASS** |  |
 
 ## Defects
 
@@ -37,6 +38,7 @@ Nothing disputed, blocked or missing evidence.
 | REQ-002 | medium | AC-002-1 | TC-003 | PASS |
 | REQ-003 | high | AC-003-1 | TC-004 | PASS |
 | REQ-003 | high | AC-003-2 | TC-005 | FAIL |
+| REQ-004 | medium | AC-004-1 | TC-006 | PASS |
 
 ## Evidence
 

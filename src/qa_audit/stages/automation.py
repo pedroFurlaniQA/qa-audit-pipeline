@@ -14,10 +14,13 @@ TEST_FILE = "test_scenarios.py"
 
 CONFTEST = '''"""Test harness owned by the pipeline. Agents cannot write this file."""
 import os
+import uuid
 
 import pytest
 import yaml
 from playwright.sync_api import sync_playwright
+
+from qa_audit.fakedata import FieldGenerator, load_catalog
 
 
 @pytest.fixture(scope="session")
@@ -29,6 +32,13 @@ def base_url() -> str:
 def data() -> dict:
     with open(os.environ["QA_TESTDATA"], encoding="utf-8") as handle:
         return yaml.safe_load(handle)["data"]
+
+
+@pytest.fixture
+def fake(request):
+    """Generated field values, unique per test and per run, tagged so they can be cleaned up."""
+    catalog = load_catalog(os.environ["QA_FIELDS"])
+    return FieldGenerator(catalog, os.environ["QA_RUN_TAG"], f"{request.node.name}:{uuid.uuid4().hex}")
 
 
 @pytest.fixture(scope="session")
@@ -63,9 +73,11 @@ Conventions, all of them enforced by an automatic verifier before and after the 
 - Imports: only `re`, `pytest` and `from playwright.sync_api import expect`.
 - One test per scenario, named test_tc_NNN_<short_snake_case_name>, decorated with @pytest.mark.tc("TC-NNN")
   and @pytest.mark.req("REQ-NNN"). Do not write tests for anything else. No skip or xfail.
-- Fixtures: `page` (a fresh Playwright page), `base_url` (no trailing slash), `data` (test data).
+- Fixtures: `page` (a fresh Playwright page), `base_url` (no trailing slash), `data` (test data) and
+  `fake` (generated field values).
   Navigate with page.goto(f"{base_url}/path"). Never hardcode a host.
-- Test data placeholders: {{name}} in a step means data["name"] in the code. Never write the value itself.
+- Placeholders: {{name}} in a step means data["name"] in the code, and {{fake.name}} means fake["name"].
+  Never write a value in their place; inside a longer text use an f-string.
 - Locators by role or label: page.get_by_role("button", name="...", exact=True), page.get_by_label("...", exact=True).
 - Every Then step becomes a web-first assertion with expect(...), for example
   expect(page.get_by_text("...").first).to_be_visible() or expect(page).to_have_url(re.compile(...)).

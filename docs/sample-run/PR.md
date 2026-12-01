@@ -2,7 +2,7 @@
 
 ## Summary
 
-Adds 4 automated end-to-end tests for `Tessera Store`, generated from scenarios that passed manual execution and an independent check. Run `20261201-092750-a57a`.
+Adds 5 automated end-to-end tests for `Tessera Store`, generated from scenarios that passed manual execution and an independent check. Run `20261201-105615-60b1`.
 
 ## Files in this change
 
@@ -21,6 +21,7 @@ Adds 4 automated end-to-end tests for `Tessera Store`, generated from scenarios 
 | TC-003 | Adding a product updates the cart | **PASS** | automated |
 | TC-004 | An order just below the threshold pays flat shipping | **PASS** | automated |
 | TC-005 | An order of exactly the threshold ships free | **FAIL** | not automated (OPEN_DEFECT) |
+| TC-006 | A visitor creates a customer account | **PASS** | automated |
 
 Full report: `04-report/test-report.md`.
 
@@ -34,6 +35,7 @@ Static review: clean. Suite executed 3 times in a row (round 1 of the engineer's
 | `test_tc_002_login_is_rejected_for_a_wrong_password` | pass | pass | pass |
 | `test_tc_003_adding_a_product_updates_the_cart` | pass | pass | pass |
 | `test_tc_004_an_order_just_below_the_threshold_pays_flat_shipping` | pass | pass | pass |
+| `test_tc_006_a_visitor_creates_a_customer_account` | pass | pass | pass |
 
 ## Not automated, and why
 
@@ -47,6 +49,32 @@ Static review: clean. Suite executed 3 times in a row (round 1 of the engineer's
 |---|---|---|---|
 | `04-report/defects/DEF-001.md` | High | REQ-003 | Shipping cost follows the free-shipping threshold: "An order of exactly the threshold ships free" fails |
 
+## Test data cleanup
+
+| Table | Rows created by the run | Deleted | Rows before the run | Rows after cleanup |
+|---|---|---|---|---|
+| customers | 4 | 4 | 2 | 2 |
+| email_outbox | 4 | 4 | 0 | 0 |
+
+Verified by `cleanup-auditor` through a read-only connection: no row carrying the run tag `qa0f49681d` is left in any table, and every table is back to its size before the run. The scenarios, evidence, report and automated tests stay in the run directory; the database keeps nothing from this run.
+
+## Model usage and cost
+
+39 model calls, $0.0925 of a $5.0000 budget. The same calls with every agent on the premium tier would have cost $0.4026: routing saved 77%. Spent on rework: $0.0000. Token counts are estimates in offline mode.
+
+| Agent | Tier | Calls | Rejected | Cost | Recommendation |
+|---|---|---|---|---|---|
+| test-designer | premium | 1 | 0 | $0.0504 | DOWNGRADE CANDIDATE |
+| manual-executor | economy | 29 | 0 | $0.0142 | KEEP |
+| execution-checker | standard | 8 | 0 | $0.0076 | DOWNGRADE CANDIDATE |
+| automation-engineer | standard | 1 | 0 | $0.0203 | DOWNGRADE CANDIDATE |
+
+Full breakdown and the basis of each recommendation: `09-cost/cost-report.md`.
+
+## Setup gaps for the QA engineer
+
+None. Every input of the system is in the field catalog or explicitly listed as not generated.
+
 ## Traceability
 
 | Requirement | Risk | Criterion | Test cases | Manual result | Automation |
@@ -56,6 +84,7 @@ Static review: clean. Suite executed 3 times in a row (round 1 of the engineer's
 | REQ-002 | medium | AC-002-1 | TC-003 | PASS | automated |
 | REQ-003 | high | AC-003-1 | TC-004 | PASS | automated |
 | REQ-003 | high | AC-003-2 | TC-005 | FAIL | not automated (OPEN_DEFECT) |
+| REQ-004 | medium | AC-004-1 | TC-006 | PASS | automated |
 
 ## Controls passed to get here
 
@@ -65,15 +94,18 @@ Static review: clean. Suite executed 3 times in a row (round 1 of the engineer's
 - The generated tests passed the static review before any of them was executed.
 - The suite passed 3 consecutive runs.
 - No agent wrote outside its own area, and no artifact was overwritten.
+- Generated field values came from the QA's field catalog, not from a model or a database.
+- The test data created by the run was deleted and the database was verified clean.
+- Every model call was metered against a budget of $5.0000.
 
 ## Integrity
 
-Audit trail head when this package was built: `224d31471961249c4476b0d0bdbbd686420b0cd60365ac7e7959b8e10a082b8a`.
+Audit trail head when this package was built: `63129ec68376681f835238853854ed6561bc6e7dc114281b2750ef99c1a23116`.
 
 Verify that nothing changed since:
 
 ```
-python -m qa_audit verify runs/20261201-092750-a57a
+python -m qa_audit verify runs/20261201-105615-60b1
 ```
 
 ## Reviewer checklist
@@ -82,6 +114,8 @@ python -m qa_audit verify runs/20261201-092750-a57a
 - [ ] Each automated test asserts the expected result of its scenario, nothing weaker.
 - [ ] The open defects are real and correctly prioritised.
 - [ ] The scenarios held back from automation have an owner.
+- [ ] The setup gaps, if any, have been added to the field catalog or declared as not generated.
+- [ ] The cost recommendations have an owner, or a reason to keep the current routing.
 - [ ] `verify` reports the run as intact.
 
 ## Decision
@@ -89,6 +123,6 @@ python -m qa_audit verify runs/20261201-092750-a57a
 Recorded by a human, never by an agent:
 
 ```
-python -m qa_audit review runs/20261201-092750-a57a --approve --reviewer "Your Name"
-python -m qa_audit review runs/20261201-092750-a57a --request-changes --reviewer "Your Name" --comment "..."
+python -m qa_audit review runs/20261201-105615-60b1 --approve --reviewer "Your Name"
+python -m qa_audit review runs/20261201-105615-60b1 --request-changes --reviewer "Your Name" --comment "..."
 ```

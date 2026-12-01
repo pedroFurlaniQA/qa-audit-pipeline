@@ -7,7 +7,7 @@ from playwright.sync_api import expect
 
 @pytest.mark.tc("TC-001")
 @pytest.mark.req("REQ-001")
-def test_tc_001_registered_user_logs_in_with_valid_credentials(page, base_url, data):
+def test_tc_001_registered_user_logs_in_with_valid_credentials(page, base_url, data, fake):
     # Given I am on the "login" page
     page.goto(f"{base_url}/login.html")
     # When I type "{{standard_username}}" into the "Username" field
@@ -24,7 +24,7 @@ def test_tc_001_registered_user_logs_in_with_valid_credentials(page, base_url, d
 
 @pytest.mark.tc("TC-002")
 @pytest.mark.req("REQ-001")
-def test_tc_002_login_is_rejected_for_a_wrong_password(page, base_url, data):
+def test_tc_002_login_is_rejected_for_a_wrong_password(page, base_url, data, fake):
     # Given I am on the "login" page
     page.goto(f"{base_url}/login.html")
     # When I type "{{standard_username}}" into the "Username" field
@@ -41,7 +41,7 @@ def test_tc_002_login_is_rejected_for_a_wrong_password(page, base_url, data):
 
 @pytest.mark.tc("TC-003")
 @pytest.mark.req("REQ-002")
-def test_tc_003_adding_a_product_updates_the_cart(page, base_url, data):
+def test_tc_003_adding_a_product_updates_the_cart(page, base_url, data, fake):
     # Given I am on the "products" page
     page.goto(f"{base_url}/products.html")
     # When I click the "Add Mechanical keyboard to cart" button
@@ -52,7 +52,7 @@ def test_tc_003_adding_a_product_updates_the_cart(page, base_url, data):
 
 @pytest.mark.tc("TC-004")
 @pytest.mark.req("REQ-003")
-def test_tc_004_an_order_just_below_the_threshold_pays_flat_shipping(page, base_url, data):
+def test_tc_004_an_order_just_below_the_threshold_pays_flat_shipping(page, base_url, data, fake):
     # Given I am on the "shipping" page
     page.goto(f"{base_url}/shipping.html")
     # When I type "99.99" into the "Order subtotal" field
@@ -61,3 +61,20 @@ def test_tc_004_an_order_just_below_the_threshold_pays_flat_shipping(page, base_
     page.get_by_role("button", name="Calculate shipping", exact=True).click()
     # Then I should see "Shipping: $9.90"
     expect(page.get_by_text("Shipping: $9.90").first).to_be_visible()
+
+
+@pytest.mark.tc("TC-006")
+@pytest.mark.req("REQ-004")
+def test_tc_006_a_visitor_creates_a_customer_account(page, base_url, data, fake):
+    # Given I am on the "register" page
+    page.goto(f"{base_url}/register.html")
+    # When I type "{{fake.customer_name}}" into the "Full name" field
+    page.get_by_label("Full name", exact=True).fill(fake["customer_name"])
+    # And I type "{{fake.customer_email}}" into the "Email" field
+    page.get_by_label("Email", exact=True).fill(fake["customer_email"])
+    # And I type "{{fake.customer_phone}}" into the "Phone" field
+    page.get_by_label("Phone", exact=True).fill(fake["customer_phone"])
+    # And I click the "Create account" button
+    page.get_by_role("button", name="Create account", exact=True).click()
+    # Then I should see "Account created for {{fake.customer_name}}"
+    expect(page.get_by_text(f"Account created for {fake['customer_name']}").first).to_be_visible()

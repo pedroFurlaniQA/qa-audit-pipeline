@@ -1,11 +1,15 @@
 """The input of a run: requirements with acceptance criteria, the system under test, test data."""
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
-PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
+from .fakedata import Catalog, load_catalog
+
+PLACEHOLDER = re.compile(r"\{\{([\w.]+)\}\}")
+FAKE = "fake."  # {{fake.<field>}} is generated; any other {{name}} comes from the test data file
 RISKS = ("high", "medium", "low")
 
 
@@ -18,11 +22,15 @@ class Spec:
     path: Path
     feature: str
     site: Path
+    server: Path | None  # module with serve(site, db_path); None serves the site statically
     pages: dict[str, str]
     requirements: tuple[dict, ...]
     testdata_path: Path
     testdata: dict[str, str]
     secrets: tuple[str, ...]  # names of the test-data entries that are secret
+    catalog: Catalog  # generated fields
+    database: Path | None
+    cleanup: tuple[dict, ...]  # {table, marker_column}
 
     @property
     def criteria(self) -> dict[str, dict]:
@@ -35,9 +43,23 @@ class Spec:
     def placeholders(self, text: str) -> list[str]:
         return PLACEHOLDER.findall(text)
 
-    def resolve(self, text: str) -> str:
-        """Replace {{name}} with the test-data value. Only the harness calls this, never a model."""
-        return PLACEHOLDER.sub(lambda m: str(self.testdata.get(m.group(1), m.group(0))), text)
+    def known(self, placeholder: str) -> bool:
+        if placeholder.startswith(FAKE):
+            return placeholder[len(FAKE):] in self.catalog.fields
+        return placeholder in self.testdata
+
+    def resolve(self, text: str, fake: Mapping[str, str], test_data: bool = True) -> str:
+        """Replace placeholders with values. Only the harness calls this, never a model.
+        With test_data=False only generated fields are filled in, so secrets stay as placeholders."""
+        def value(match: re.Match) -> str:
+            name = match.group(1)
+            if name.startswith(FAKE) and name[len(FAKE):] in self.catalog.fields:
+                return fake[name[len(FAKE):]]
+            if test_data and name in self.testdata:
+                return self.testdata[name]
+            return match.group(0)
+
+        return PLACEHOLDER.sub(value, text)
 
     def redact(self, text: str) -> str:
         for name in self.secrets:
@@ -50,7 +72,8 @@ class Spec:
         return [name for name in self.secrets if str(self.testdata[name]) in text]
 
 
-def load_spec(path: Path) -> Spec:
+def load_spec(path: Path, database: Path | None = None) -> Spec:
+    """`database` overrides the path in the spec (used by the tests to work on a throwaway copy)."""
     path = Path(path).resolve()
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     try:
@@ -65,6 +88,9 @@ def load_spec(path: Path) -> Spec:
         raise SpecError(f"{path.name}: system_under_test.site {site} is not a directory")
     if not pages:
         raise SpecError(f"{path.name}: system_under_test.pages is empty")
+    server = (path.parent / sut["server"]).resolve() if sut.get("server") else None
+    if server and not server.is_file():
+        raise SpecError(f"{path.name}: system_under_test.server {server} does not exist")
 
     seen: set[str] = set()
     for req in requirements:
@@ -89,4 +115,21 @@ def load_spec(path: Path) -> Spec:
         unknown = [name for name in secrets if name not in testdata]
         if unknown:
             raise SpecError(f"{testdata_path.name}: secrets {unknown} are not in data")
-    return Spec(path, feature, site, pages, requirements, testdata_path, testdata, secrets)
+
+    catalog = load_catalog((path.parent / raw["fields"]).resolve()) if raw.get("fields") else Catalog(path, {}, ())
+    for name, rule in catalog.fields.items():
+        if rule["page"] not in pages:
+            raise SpecError(f"{catalog.path.name}: {name} is on page {rule['page']!r}, which is not in the spec")
+
+    db_config = sut.get("database") or {}
+    cleanup = tuple(db_config.get("cleanup") or ())
+    if database is None and db_config.get("path"):
+        database = (path.parent / db_config["path"]).resolve()
+    if any(not rule.get("table") or not rule.get("marker_column") for rule in cleanup):
+        raise SpecError(f"{path.name}: every database.cleanup rule needs a table and a marker_column")
+    if cleanup and database is None:
+        raise SpecError(f"{path.name}: database.cleanup is set but database.path is not")
+    if server and database is None:
+        raise SpecError(f"{path.name}: a server needs system_under_test.database.path")
+    return Spec(path, feature, site, server, pages, requirements, testdata_path, testdata, secrets,
+                catalog, database, cleanup)

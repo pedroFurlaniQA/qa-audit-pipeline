@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Create account - Tessera Store</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Create account</h1>
+  <form id="register">
+    <label for="name">Full name</label>
+    <input id="name" name="name" type="text" autocomplete="off">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" autocomplete="off">
+    <label for="phone">Phone</label>
+    <input id="phone" name="phone" type="tel" autocomplete="off">
+    <button type="submit">Create account</button>
+  </form>
+  <p id="result" role="status"></p>
+  <p id="error" class="error" role="alert"></p>
+  <p><a href="index.html">Home</a></p>
+  <script>
+    document.getElementById('register').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const field = (id) => document.getElementById(id).value;
+      const response = await fetch('/api/customers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: field('name'), email: field('email'), phone: field('phone') }),
+      });
+      const body = await response.json();
+      document.getElementById('result').textContent = response.ok ? 'Account created for ' + body.name + '.' : '';
+      document.getElementById('error').textContent = response.ok ? '' : body.error + '.';
+    });
+  </script>
+</body>
+</html>

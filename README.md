@@ -4,6 +4,8 @@ A QA process run by agents and built to be audited. From a set of requirements i
 Gherkin scenarios, executes them by hand in a real browser, has a second agent re-judge every
 result blind, publishes a test report with defects, decides what may be automated, writes and
 verifies the automated tests, and stops at a pull request package that only a human can approve.
+Before it stops, it deletes the test data it created in the database, proves the database is
+clean, and reports what every model call cost and which agent could run on a cheaper model.
 
 Each agent has one job, can write in one place, and has its work checked by someone else.
 Everything that happens is recorded in a hash-chained audit trail, so a run can be verified
@@ -11,7 +13,8 @@ afterwards: nothing edited, nothing removed, nothing added.
 
 ```mermaid
 flowchart TD
-    S([requirements + acceptance criteria]) --> D[1. test-designer<br/>writes Gherkin]
+    S([requirements + acceptance criteria]) --> F[0. field-scout<br/>system inputs vs field catalog]
+    F --> D[1. test-designer<br/>writes Gherkin]
     D --> DG{design-gate<br/>lint + coverage}
     DG -- findings --> D
     DG -- approved --> E1[2. manual-executor<br/>TC-001]
@@ -25,17 +28,25 @@ flowchart TD
     G -- eligible --> A[6. automation-engineer<br/>pytest + Playwright]
     A --> V{7. automation-verifier<br/>static review, then 3 runs}
     V -- findings --> A
-    V -- verified --> P[8. pr-builder<br/>pull request package]
-    G -- nothing eligible --> P
-    P --> H([9. human reviewer<br/>approve or request changes])
-    DG -. limit reached .-> B([BLOCKED])
-    V -. limit reached .-> B
+    V -- verified --> J[8. test-data-janitor<br/>deletes the run's rows]
+    G -- nothing eligible --> J
+    DG -. limit reached .-> J
+    V -. limit reached .-> J
+    J --> CA{cleanup-auditor<br/>database back to baseline?}
+    CA --> CO[9. cost-auditor<br/>tokens, cost, routing advice]
+    CO -- all controls passed --> P[10. pr-builder<br/>pull request package]
+    P --> H([11. human reviewer<br/>approve or request changes])
+    CO -. "anything blocked, data left behind or budget spent" .-> B([BLOCKED])
 ```
+
+Cleanup and the cost audit sit on every path, including the blocked ones: a run that fails
+still removes its test data and still shows what it spent.
 
 ## The agents
 
 | # | Actor | Decides by | Responsibility | Checked by |
 |---|-------|-----------|----------------|------------|
+| 0 | `field-scout` | rules | Compares the inputs of the system with the QA's field catalog and proposes entries for what is missing | human |
 | 1 | `test-designer` | LLM | Writes Gherkin scenarios from the requirements, with boundary values | `design-gate` |
 |   | `design-gate` | rules | Lints the Gherkin; requires every acceptance criterion to be covered | |
 | 2 | `manual-executor` | LLM | Executes one scenario step by step in a real browser, saving a screenshot and a page snapshot per step. One instance per scenario, in parallel | `execution-checker` |
@@ -44,10 +55,13 @@ flowchart TD
 | 5 | `automation-gate` | rules | Decides per scenario whether automation may start, with a reason code | human |
 | 6 | `automation-engineer` | LLM | Writes the automated tests from the actions that were really performed | `automation-verifier` |
 | 7 | `automation-verifier` | rules | Statically reviews the generated code, then runs it three times in a row | |
-| 8 | `pr-builder` | rules | Assembles the pull request description: results, traceability, open defects, checklist | human |
-| 9 | `human-reviewer` | a person | Reviews the pull request and records the decision | |
+| 8 | `test-data-janitor` | rules | Deletes from the database the rows this run created | `cleanup-auditor` |
+|   | `cleanup-auditor` | rules | Checks through a read-only connection that nothing from the run is left and every table is back to its size | |
+| 9 | `cost-auditor` | rules | Reports tokens and cost per agent, what the routing saved, what was spent on rework, and which tier to trial | human |
+| 10 | `pr-builder` | rules | Assembles the pull request description: results, traceability, open defects, cleanup, cost, checklist | human |
+| 11 | `human-reviewer` | a person | Reviews the pull request and records the decision | |
 
-Four agents use a model. The rest are deterministic on purpose: a report, a gate or a
+Four agents use a model, each on the model the QA assigned to it in `config/model-routing.yaml`. The rest are deterministic on purpose: a report, a gate or a
 verification that an auditor relies on should give the same answer for the same input, and
 should not be able to state something the evidence does not support.
 
@@ -69,7 +83,10 @@ flowchart LR
         R5[Automation entry policy]
         R6[Static review rules<br/>and test harness]
         R7[Roles and permissions]
-        R8[Bounds and models]
+        R8[Field catalog for<br/>generated test data]
+        R9[Model routing,<br/>prices and budget]
+        R10[Database cleanup rules]
+        R11[Loop limits]
     end
     subgraph RUN["Executed by the pipeline"]
         direction TB
@@ -90,8 +107,11 @@ flowchart LR
 | 5 | Automation entry policy | `stages/gate.py` (`REASONS`, `decide`) | automation gate | `tests/test_verifier.py` |
 | 6 | Static review rules and the test harness | `stages/verify.py`, `stages/automation.py` | verifier, pytest | `tests/test_verifier.py` |
 | 7 | Roles, write permissions, who reviews whom | `agents.py` | artifact store, audit log | `tests/test_audit.py` |
-| 8 | Loop limits, flake runs, parallelism, models | `.env` | every stage | recorded in the first audit event |
-| 9 | A known-good scenario set for a dry run (optional) | `specs/<feature>.offline.feature` | offline mode | the dry run itself |
+| 8 | Loop limits, flake runs, parallelism | `.env` | every stage | recorded in the first audit event |
+| 9 | Field catalog: every input of the system and how its test value is generated | `specs/<feature>.fields.yaml` | fake field generator, field scout, design gate | `fakedata.load_catalog`, design gate G010/G012 |
+| 10 | Which model each agent uses, prices and the run budget | `config/model-routing.yaml` | every model call, cost auditor | `routing.load_routing`, refuses an incomplete file |
+| 11 | Which tables hold test data and how to recognise it | `database.cleanup` in the spec | janitor, cleanup auditor | cleanup auditor, read-only, against the pre-run baseline |
+| 12 | A known-good scenario set for a dry run (optional) | `specs/<feature>.offline.feature` | offline mode | the dry run itself |
 
 ### 1. Requirements and acceptance criteria
 
@@ -253,12 +273,10 @@ The artifact store refuses any write outside those paths and logs the attempt as
 that produces work is reviewed by a different actor, and only `human-reviewer` can write the
 final decision. Adding an agent means giving it the narrowest `writes` that works and a reviewer.
 
-### 8. Bounds and models
+### 8. Loop limits
 
 | Setting | Default | Why the QA sets it |
 |---------|---------|--------------------|
-| `LLM_MODEL` | `anthropic/claude-sonnet-5-5` | Model for the agents that produce work |
-| `REVIEW_MODEL` | same as `LLM_MODEL` | Model for the agents that review; a different model makes the review more independent |
 | `MAX_DESIGN_ROUNDS` | 2 | Revisions the designer gets before the run is `BLOCKED` |
 | `MAX_AUTOMATION_ROUNDS` | 2 | Revisions the engineer gets before the run is `BLOCKED` |
 | `MAX_OUTPUT_ATTEMPTS` | 2 | Retries per model call when the reply is invalid |
@@ -266,15 +284,213 @@ final decision. Adding an agent means giving it the narrowest `writes` that work
 | `MAX_PARALLEL` | 3 | Scenarios executed at the same time |
 | `CALL_TIMEOUT` | 60 | Seconds before a model call counts as failed |
 
-All of them are written into the `run.started` event, so an auditor can see under which limits
-a run was approved.
+All of them are written into the `run.started` event, together with the hashes of the spec, the
+test data, the field catalog and the routing file, so an auditor can see under which rules a
+run was approved.
 
-### 9. Dry run before spending tokens
+### 9. Field catalog and the fake field generator
+
+An agent that needs a name, an email or a phone number has two bad options: copy one from the
+database (real customer data ends up in prompts, screenshots and test code) or make one up
+(unpredictable, sometimes a real person's address, impossible to find again). The pipeline
+gives it neither. Values for the system's fields come from a small Python script,
+[`src/qa_audit/fakedata.py`](src/qa_audit/fakedata.py), driven by a catalog the QA writes.
+
+```yaml
+# specs/tessera-store.fields.yaml
+fields:
+  customer_email:
+    page: register          # where the input is
+    label: Email            # its label in the UI
+    generator: email        # -> <run tag>.<random>@example.test
+  customer_phone:
+    page: register
+    label: Phone
+    generator: phone
+    pattern: '\+55 \d{2} 9\d{4}-\d{4}'   # the generated value must match, or the catalog is rejected
+
+not_generated:              # inputs the QA decided NOT to generate, with the reason
+  - page: login
+    label: Password
+    reason: secret, from the test data file
+```
+
+| Generator | Produces | Options |
+|-----------|----------|---------|
+| `first_name`, `last_name`, `full_name` | A name from a fixed list of fictional names | `max_length` |
+| `email` | `<run tag>.<random>@example.test` (a domain reserved for testing) | `max_length`, `pattern` |
+| `phone` | `+55 DD 9XXXX-XXXX` | `pattern` |
+| `text` | `<run tag>` plus two words | `max_length` |
+| `number` | An integer | `min`, `max` |
+| `choice` | One of the listed values | `choices` |
+
+How the values are used:
+
+- In Gherkin a generated field is `{{fake.customer_email}}`; in the automated tests it is
+  `fake["customer_email"]`. The agents only ever write the placeholder.
+- The harness generates the value at the moment of typing. Inside one scenario the same
+  placeholder gives the same value, so a scenario can type a name and then expect to see it.
+  Each scenario, and each run of each automated test, gets its own values.
+- Values are a function of the run tag and the scenario, so a failure can be reproduced.
+- The run tag is part of every generated email and text, which is how the cleanup finds the
+  rows this run created (section 11).
+
+See what the catalog produces, without running anything else:
+
+```
+python -m qa_audit.fakedata specs/tessera-store.fields.yaml --tag qademo
+```
+
+**Who keeps the catalog up to date: the QA owns it, the agent proposes.** The alternative,
+letting an agent edit the catalog when it meets a new field, was rejected on purpose: the
+catalog decides what data enters the system under test, which makes it a rule file, and agents
+do not write their own rules. Instead:
+
+```mermaid
+flowchart LR
+    A[QA writes the catalog] --> B[field-scout opens every page<br/>and lists its inputs]
+    B --> C{every input in the catalog<br/>or under not_generated?}
+    C -- yes --> D[run continues]
+    C -- no --> E[00-intake/field-proposals.yaml<br/>a proposed entry per missing input]
+    E --> F[listed under Setup gaps<br/>in the pull request]
+    F --> G[QA reviews, adjusts and copies<br/>the entry into the catalog]
+    G --> A
+```
+
+1. At the start of every run the `field-scout` opens each page in the spec and compares its
+   inputs with the catalog.
+2. An input that is neither in `fields` nor in `not_generated` is a gap. The scout writes a
+   proposed entry for it (generator guessed from the input type and label) and the gap goes
+   into the pull request under "Setup gaps for the QA engineer".
+3. The QA reviews the proposal, corrects it if needed and copies it into the catalog, or lists
+   the input under `not_generated` with a reason.
+4. Until then the agents cannot use the field: the design gate rejects a placeholder that is
+   not in the catalog (G010) and a hand-written value typed into a catalogued field (G012).
+   A catalog entry whose input no longer exists is reported as stale.
+
+To add a kind of value (a tax id, a postal code), add one function to `GENERATORS` in
+`fakedata.py`. `load_catalog` generates each field twenty times when the file is loaded, so a
+rule that cannot be satisfied is caught before the run starts.
+
+### 10. Model routing, prices and budget
+
+Not every task needs the strongest model. The QA decides which model each agent uses, writes
+down why, and sets a budget. The file is copied into `00-intake/` and its hash is recorded.
+
+```yaml
+# config/model-routing.yaml
+tiers:
+  economy:  {model: anthropic/claude-haiku-5-5,  usd_per_mtok_input: 1.00,  usd_per_mtok_output: 5.00}
+  standard: {model: anthropic/claude-sonnet-5-5, usd_per_mtok_input: 3.00,  usd_per_mtok_output: 15.00}
+  premium:  {model: anthropic/claude-opus-5-5,   usd_per_mtok_input: 15.00, usd_per_mtok_output: 75.00}
+
+routing:
+  manual-executor:
+    tier: economy
+    why: The most calls by far. Each one is a single constrained JSON action, validated, and re-checked by another agent.
+
+baseline_tier: premium      # the cost report compares against every agent on this tier
+budget:
+  max_run_usd: 5.00         # the run is blocked when this is reached
+```
+
+The prices in the bundled file are illustrative. Replace them with the prices of your provider
+or contract before reading the cost report as money. Any LiteLLM model string works, so tiers
+can mix providers or point at a local model.
+
+How to choose a tier for a task:
+
+| The task | Tier | Bundled example |
+|----------|------|-----------------|
+| Few calls, open-ended, and everything downstream depends on it | strongest | `test-designer` |
+| Many calls, each small, tightly constrained and checked by someone else | cheapest | `manual-executor` |
+| A judgement that acts as a control | middle or above, and a different model from the one it checks | `execution-checker` |
+| Structured generation that is verified mechanically afterwards | middle | `automation-engineer` |
+
+Every model call is metered when it happens (agent, model, tokens, cost, accepted or rejected)
+and written to the audit trail. After the run the `cost-auditor` writes
+`09-cost/cost-report.md` and `09-cost/usage.json`:
+
+| What it reports | Why it matters |
+|-----------------|----------------|
+| Calls, tokens and cost per agent, and each agent's share | Shows where the money goes; usually one agent dominates |
+| The same calls priced on the baseline tier | What the routing saved, in money and in percent |
+| Rework: rejected replies and revision rounds | Tokens paid for twice; a cheap model that needs retries is not cheap |
+| One recommendation per agent | A concrete next trial, with the signal it rests on |
+
+| Recommendation | When | What the QA does |
+|----------------|------|------------------|
+| `DOWNGRADE CANDIDATE` | No rejected output and no rework, and a cheaper tier exists | Trial the cheaper tier; keep it only if the gates and the checker's agreement do not get worse |
+| `REVIEW` | 20% or more of the replies were rejected, a gate sent the work back, or results were disputed | Tighten the prompt first; move up a tier if it repeats |
+| `KEEP` | Clean, and already on the cheapest tier | Nothing |
+
+From the bundled offline run (token counts are estimates in offline mode):
+
+| Agent | Tier | Calls | Cost | Share | Recommendation |
+|-------|------|-------|------|-------|----------------|
+| test-designer | premium | 1 | $0.0504 | 54% | DOWNGRADE CANDIDATE |
+| manual-executor | economy | 29 | $0.0142 | 15% | KEEP |
+| execution-checker | standard | 8 | $0.0076 | 8% | DOWNGRADE CANDIDATE |
+| automation-engineer | standard | 1 | $0.0203 | 22% | DOWNGRADE CANDIDATE |
+
+39 calls, $0.0925, 77% less than the same calls with every agent on the premium tier.
+
+A recommendation is a prompt for a trial, not a change. Only a person edits the routing file,
+and one clean run is not enough evidence to move a tier: change one agent at a time and compare
+the gate results and the cost report of the next runs.
+
+### 11. Test data cleanup rules
+
+Tests that create records leave them behind unless someone removes them, and a database full
+of generated customers is slower, misleading in reports, and a mess for the next tester. The
+QA declares where test data can land; the pipeline removes it and then proves it is gone.
+
+```yaml
+system_under_test:
+  database:
+    path: ../.data/store.db
+    cleanup:
+      - table: customers        # a table a test can write to
+        marker_column: email    # the column that receives a generated, tagged value
+      - table: email_outbox
+        marker_column: recipient
+```
+
+1. Before the first stage, the pipeline records how many rows every table has
+   (`00-intake/db-baseline.json`).
+2. During the run, every generated email and text carries the run tag, for example
+   `qadaca752c.4f1a9e@example.test`.
+3. After the last test, on every path including a blocked run, the `test-data-janitor` deletes
+   from each declared table the rows whose marker column contains the run tag.
+4. The `cleanup-auditor`, a different actor with a read-only connection, searches every column
+   of every table for the run tag, declared or not, and compares every table's row count with
+   the baseline. Anything left makes the run `BLOCKED`, and a blocked run cannot be approved.
+
+| Stays (in the run directory and the project) | Goes (from the database) |
+|----------------------------------------------|--------------------------|
+| Scenarios, screenshots and page snapshots | Every row created by the manual execution |
+| Test report, defect reports, traceability | Every row created by the automated test runs |
+| The automated tests and their results | Rows created as a side effect, such as queued emails |
+| The audit trail, with what was created and deleted per table | |
+
+The QA's obligations here:
+
+- **Declare every table a test can write to, including side effects.** The bundled system
+  queues a welcome email when a customer is created. Leave `email_outbox` out of the rules and
+  the run ends `BLOCKED` with "email_outbox: 4 row(s) created by this run are still in the
+  database".
+- **Make sure each declared table receives a tagged value.** The `email` and `text` generators
+  carry the tag; a table that only receives names or numbers cannot be cleaned by tag.
+- **Give the cleanup a database user that can only delete from the declared tables.** The
+  janitor deletes by run tag only, so data that was there before, and data from other runs, is
+  never touched; a narrow grant makes that a property of the environment too.
+
+### 12. Dry run before spending tokens
 
 Before pointing a model at a new spec, the QA can write a known-good feature file next to it
 (`<feature>.offline.feature`) and run the pipeline offline. That checks the spec, the test
-data, the pages and the harness end to end without a model, and running it with `--inject`
-proves the controls fire on this setup too.
+data, the field catalog, the cleanup rules, the pages and the harness end to end without a
+model, and running it with `--inject` proves the controls fire on this setup too.
 
 ### Setup checklist
 
@@ -286,7 +502,12 @@ proves the controls fire on this setup too.
 - [ ] Scenarios that need human judgement are planned as `@manual`
 - [ ] Gate rules, automation policy and static review rules have been read and agreed by the team
 - [ ] Any new fixture or import the tests need has been added to the harness by a person
-- [ ] Bounds and models are set in `.env`; `REVIEW_MODEL` differs from `LLM_MODEL` if possible
+- [ ] Loop limits are set in `.env`
+- [ ] Every input of the system is in the field catalog or under `not_generated` with a reason (the field scout reports zero gaps)
+- [ ] No scenario or test contains a hand-written name, email, phone or document
+- [ ] Every LLM agent has a tier and a written reason in the routing file; the checker's model differs from the executor's
+- [ ] Prices in the routing file are the real ones, and the run budget is set
+- [ ] Every table a test can write to, side effects included, is declared under `database.cleanup`
 - [ ] An offline dry run passes, and the `--inject` runs show each control firing
 
 ### Who does what
@@ -295,6 +516,10 @@ proves the controls fire on this setup too.
 |----------|:-----------:|:------:|:--------------:|
 | Write requirements, criteria, risk and test data | owns | | consulted |
 | Define gate rules, automation policy, review rules, harness | owns | | consulted |
+| Maintain the field catalog | owns | propose entries | |
+| Choose the model per agent, prices and budget | owns | recommend trials | consulted |
+| Declare the cleanup rules | owns | | |
+| Delete the run's test data and verify the database | monitors | do (rules) | |
 | Write scenarios, execute, check, write tests | monitors | do | |
 | Compute report, gate decisions, verification, PR package | monitors | do (rules) | |
 | Triage defects and settle disputed results | owns | | consulted |
@@ -304,8 +529,9 @@ proves the controls fire on this setup too.
 ## What a run produces
 
 ```
-runs/20261201-092750-a57a/
-  00-intake/spec.yaml               the requirements this run was held against
+runs/20261201-104652-4116/
+  00-intake/                        spec.yaml, model-routing.yaml (the rules this run was held to),
+                                    db-baseline.json, field-coverage.json, field-proposals.yaml (if gaps)
   01-design/round-1/                feature.feature, review.json (gate verdict and findings)
   02-manual/TC-001/                 execution.json, step-01.png, step-01.txt, ... per step
   03-check/TC-001.json              the independent judgement of each expected result
@@ -313,15 +539,18 @@ runs/20261201-092750-a57a/
   05-gate/decisions.json            automate or not, per scenario, with the reason
   06-automation/round-1/            test_scenarios.py (agent), conftest.py + pytest.ini (harness)
   07-verification/                  round-1.json, one JUnit XML per run
-  08-pr/PR.md                       what the human reviews
-  09-review/decision.json           the human decision
+  08-cleanup/                       cleanup.json (rows created and deleted), audit.json (database verified)
+  09-cost/                          cost-report.md, usage.json (every model call)
+  10-pr/PR.md                       what the human reviews
+  11-review/decision.json           the human decision
   audit.jsonl                       every event, hash-chained, with the SHA-256 of every file above
   summary.json
 ```
 
 A real run is in [docs/sample-run](docs/sample-run): the [pull request](docs/sample-run/PR.md),
-the [test report](docs/sample-run/test-report.md), the [defect](docs/sample-run/DEF-001.md) and the
-[generated tests](docs/sample-run/test_scenarios.py).
+the [test report](docs/sample-run/test-report.md), the [defect](docs/sample-run/DEF-001.md), the
+[generated tests](docs/sample-run/test_scenarios.py), the [cost report](docs/sample-run/cost-report.md)
+and the [cleanup audit](docs/sample-run/cleanup-audit.json).
 
 ## What happens when an agent gets it wrong
 
@@ -335,6 +564,11 @@ can make an agent misbehave. These are real runs:
 | Designer leaves an acceptance criterion untested (`--inject missing-coverage`) | Design gate, rule G011 | Round 1 rejected, designer revises with the findings, round 2 approved |
 | Executor reports a failing check as passed (`--inject false-pass`) | Execution checker disagrees from the evidence | TC-005 becomes `DISPUTED`, goes to "needs human attention", is not automated |
 | Engineer writes tests with no assertions (`--inject weak-test`) | Static review, rule A005, before anything is executed | Round 1 rejected without being run, round 2 verified |
+| A table that tests write to is missing from the cleanup rules | Cleanup auditor, read-only search for the run tag | Run ends `BLOCKED` naming the table and the rows left; no pull request |
+| The system has an input the field catalog does not mention | Field scout | A proposed entry is written for the QA and listed in the pull request; the agents cannot use the field until it is catalogued |
+| A scenario types a hand-written email into a generated field | Design gate, rule G012 | Round rejected; the designer must use the `{{fake.…}}` placeholder |
+| The model budget is reached | Per-call budget guard, then the cost auditor | Further calls are refused and the run ends `BLOCKED` |
+| An agent needs retries or revision rounds | Cost auditor | The rework cost is reported and the agent gets a `REVIEW` recommendation |
 | A revision limit is reached | Fail closed | Run ends `BLOCKED`; no later stage runs and the run cannot be approved |
 | The model is unavailable or keeps returning invalid output | Output validation with bounded retries | Run ends `BLOCKED` with the reason in the audit trail |
 | Someone edits a report or the audit trail afterwards | Hash chain and artifact hashes | `verify` lists what changed; `review` refuses to record a decision |
@@ -395,6 +629,15 @@ edited, removed or added.
 agents as reviewers and a second decision, and records the hash of the exact `PR.md` that was
 approved.
 
+**Spending.** Before every model call the run's cost so far is compared with the budget in
+the routing file. At the budget, calls are refused with `guardrail.budget_exceeded`, and the
+cost auditor ends the run `BLOCKED` so that it cannot look complete.
+
+**Data hygiene.** Values typed into the system come from the QA's field catalog, not from a
+model and not from a database, and carry the run tag. The janitor deletes by that tag, and a
+separate, read-only auditor checks that the database is back to its baseline. This runs on
+blocked runs too.
+
 **Failing closed.** When a layer gives up, the stage is marked `run.blocked` with the reason,
 the graph goes straight to the end, and the run finishes `BLOCKED`. Later stages do not run on
 unchecked work, and a blocked run cannot be approved.
@@ -408,19 +651,30 @@ The full catalog, with where each control is enforced and the test that proves i
 
 ## Status
 
-Verified, with 66 tests passing:
+Verified, with 98 tests passing:
 
-- the complete pipeline in offline mode: a real Chromium, real screenshots and snapshots, real
-  pytest runs of the generated tests, and every situation in the table above
+- the complete pipeline in offline mode: a real Chromium, a real SQLite database behind the
+  system under test, real screenshots and snapshots, real pytest runs of the generated tests,
+  and every situation in the table above
 - every lint rule of the design gate and every rule of the static review
 - the audit trail: tampering, deletion, unrecorded files, write permissions, write-once, redaction
+- test data: generated values are reproducible and tagged; after a run the database holds only
+  what it held before; an undeclared table blocks the run; a blocked run still cleans up
+- cost: every call is metered and attributed to the model the routing file assigns; totals,
+  baseline, rework and the three recommendations; the budget guard
 - the human review: refused for agents, for blocked runs, for tampered runs and for a second decision
 
-Not verified yet: the four LLM agents with a real model. Offline mode replaces them with
-scripted stand-ins that follow fixed rules, so the runs above prove that the process, the
-controls and the evidence chain work. They do not show how well a model designs scenarios,
-judges a page or writes tests. The prompts and the output validation for that are in place and
-have not been run against a provider.
+Not verified yet:
+
+- The four LLM agents with a real model. Offline mode replaces them with scripted stand-ins
+  that follow fixed rules, so the runs above prove that the process, the controls and the
+  evidence chain work. They do not show how well a model designs scenarios, judges a page or
+  writes tests. The prompts and the output validation for that are in place and have not been
+  run against a provider.
+- Real token counts and real prices. Offline, tokens are estimated at four characters per
+  token, and the prices in the bundled routing file are illustrative. The cost figures in this
+  README show how the report works, not what a run costs.
+- Databases other than SQLite.
 
 ## Quickstart
 
@@ -454,8 +708,14 @@ copy .env.example .env
 python -m qa_audit run specs/tessera-store.yaml
 ```
 
-Set `LLM_MODEL` to any LiteLLM model string and add the matching key. Set `REVIEW_MODEL` to a
-different model to make the execution checker more independent from the executor.
+Add to `.env` the API key of every provider that `config/model-routing.yaml` routes to, and put
+your real prices in that file. Use `--routing` to try another routing file.
+
+See the generated field values on their own:
+
+```
+python -m qa_audit.fakedata specs/tessera-store.fields.yaml --tag qademo
+```
 
 ## Design notes
 
@@ -471,6 +731,12 @@ different model to make the execution checker more independent from the executor
   the run directory.
 - **Generated code is reviewed before it runs.** Imports are allow-listed and sleeps, skips,
   dynamic code and file access are rejected by AST analysis first.
+- **Test data is generated, tagged and removed.** Agents never read the database for values
+  and never invent personal data. What a run creates is identifiable by its tag, deleted by
+  one actor and verified gone by another.
+- **The cheapest model that passes the controls.** Routing is a written decision per agent, and
+  because every output is validated and independently checked, trying a cheaper tier is safe:
+  if quality drops, a gate says so and the cost report shows the rework.
 - **Fail closed, with bounds.** Every loop has a limit. When a limit is hit the run stops as
   `BLOCKED` instead of continuing with unchecked work.
 - **The last decision is a person's.** The pipeline ends at `AWAITING_HUMAN_REVIEW`. Approval
@@ -478,10 +744,17 @@ different model to make the execution checker more independent from the executor
 
 ## Roadmap
 
-- [x] Nine-stage pipeline in LangGraph with parallel execution and two bounded revision loops
+- [x] Staged pipeline in LangGraph with parallel execution and two bounded revision loops
 - [x] Hash-chained audit trail, write permissions per actor, write-once artifacts, integrity check
 - [x] Design gate, blind execution check, automation gate, static review and flake runs
 - [x] Offline mode with failure injection, and a system under test with a seeded defect
+- [x] Field catalog, fake field generator and field scout
+- [x] Test data cleanup with an independent, read-only audit against a pre-run baseline
+- [x] Model routing per agent, metered calls, run budget, cost report with recommendations
+- [ ] Cost trend across runs, so a tier change is judged on several runs instead of one
+- [ ] Negative-value variants in the field catalog (invalid email, too-long name) for validation scenarios
+- [ ] Cleanup for the automated suite when it runs outside the pipeline (a session fixture using the same rules)
+- [ ] Databases other than SQLite
 - [ ] Measure the LLM agents with a real model: scenario quality, checker agreement rate, first-round pass rate of generated tests
 - [ ] Open the pull request for real (branch, commit of the tests, `gh pr create` as draft) and read the decision back from the review
 - [ ] Mutation check for generated tests: each test must fail when its expected result is broken

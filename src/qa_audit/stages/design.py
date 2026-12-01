@@ -17,6 +17,9 @@ Rules, all of them enforced by an automatic gate:
 - Every Then step is one observable result with the expected value in double quotes, in one of these forms:
     I should see "<text>"        I should not see "<text>"        the URL should contain "<text>"
 - Never write a test-data value. Use its placeholder, such as {{standard_password}}, exactly as listed.
+- Never invent personal data (names, emails, phones, documents) and never use real data. When a step types into
+  a field listed under "generated_fields", type its placeholder, such as {{fake.customer_email}}. To assert a
+  generated value later, repeat the same placeholder inside the quoted text of the Then step.
 - Design from the requirements, not from the implementation: include boundary values the criteria imply.
 
 If "feedback" is not empty, it lists the gate's findings on your previous version: fix every one.
@@ -38,6 +41,8 @@ def make_designer(ctx: Context):
             "pages": sorted(ctx.spec.pages),
             "requirements": list(ctx.spec.requirements),
             "test_data_placeholders": ["{{" + name + "}}" for name in sorted(ctx.spec.testdata)],
+            "generated_fields": [{"placeholder": "{{fake." + name + "}}", "page": rule["page"], "label": rule["label"]}
+                                 for name, rule in ctx.spec.catalog.fields.items()],
             "feedback": state.get("design_findings", []),
         }
         text = ctx.ask("test-designer", SYSTEM, payload, _feature_text)

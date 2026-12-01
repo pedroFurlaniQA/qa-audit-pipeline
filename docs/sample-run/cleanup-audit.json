@@ -1,0 +1,14 @@
+{
+  "run_tag": "qa0f49681d",
+  "verdict": "CLEAN",
+  "rows_before_the_run": {
+    "customers": 2,
+    "email_outbox": 0
+  },
+  "rows_after_cleanup": {
+    "customers": 2,
+    "email_outbox": 0
+  },
+  "leftovers": {},
+  "findings": []
+}

@@ -1,0 +1,41 @@
+# Which model does which task. Owned by the QA engineer, reviewed like any other rule.
+#
+# The idea: pay for a strong model only where its judgement changes the outcome, and use the
+# cheapest model that passes the controls everywhere else. Every call is metered, and the
+# cost-auditor reports after each run where the money went and where a cheaper tier is worth a trial.
+
+# Prices are USD per million tokens. THESE ARE ILLUSTRATIVE VALUES: replace them with the prices
+# of your provider or contract before reading the cost report as money.
+tiers:
+  economy:
+    model: anthropic/claude-haiku-5-5
+    usd_per_mtok_input: 1.00
+    usd_per_mtok_output: 5.00
+  standard:
+    model: anthropic/claude-sonnet-5-5
+    usd_per_mtok_input: 3.00
+    usd_per_mtok_output: 15.00
+  premium:
+    model: anthropic/claude-opus-5-5
+    usd_per_mtok_input: 15.00
+    usd_per_mtok_output: 75.00
+
+routing:
+  test-designer:
+    tier: premium
+    why: One or two calls per run, and everything downstream inherits the quality of the scenarios.
+  manual-executor:
+    tier: economy
+    why: The most calls by far. Each one is a single constrained JSON action, validated, and re-checked by another agent.
+  execution-checker:
+    tier: standard
+    why: The independent judgement on every result. Deliberately a different model from the executor.
+  automation-engineer:
+    tier: standard
+    why: Code generation from recorded actions; the output is statically reviewed and executed before it counts.
+
+# What the cost report compares against: the same calls with every agent on this tier.
+baseline_tier: premium
+
+budget:
+  max_run_usd: 5.00   # the run is blocked, not silently continued, when this is reached

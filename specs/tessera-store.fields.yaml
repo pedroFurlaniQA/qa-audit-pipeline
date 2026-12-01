@@ -1,0 +1,34 @@
+# Field catalog: every input of the system under test, and where its test value comes from.
+# Owned by the QA engineer. Agents read it and can propose additions; they cannot change it.
+#
+# `fields` are filled with generated values. Scenarios refer to them as {{fake.<name>}} and
+# generated tests as fake["<name>"]. Values are invented by src/qa_audit/fakedata.py from
+# these rules, never copied from a database, and carry the run tag so they can be removed.
+fields:
+  customer_name:
+    page: register
+    label: Full name
+    generator: full_name
+    max_length: 60
+  customer_email:
+    page: register
+    label: Email
+    generator: email          # <run tag>.<random>@example.test
+  customer_phone:
+    page: register
+    label: Phone
+    generator: phone
+    pattern: '\+55 \d{2} 9\d{4}-\d{4}'
+
+# Inputs the QA decided are NOT generated, with the reason. Listing them here is what tells
+# the field scout that they were considered, not forgotten.
+not_generated:
+  - page: login
+    label: Username
+    reason: fixed test account, from the test data file
+  - page: login
+    label: Password
+    reason: secret, from the test data file
+  - page: shipping
+    label: Order subtotal
+    reason: boundary values are chosen by the scenario

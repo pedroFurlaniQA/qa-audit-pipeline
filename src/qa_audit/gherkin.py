@@ -14,6 +14,7 @@ ORDER = {"given": 0, "when": 1, "then": 2}
 MAX_STEPS = 12
 TC_TAG = re.compile(r"^@(TC-\d{3})$")
 QUOTED = re.compile(r'"([^"]+)"')
+TYPE_STEP = re.compile(r'I type "(.*?)" into the "(.+?)" field')
 
 
 class GherkinError(ValueError):
@@ -142,8 +143,13 @@ def lint(feature: Feature, spec: Spec) -> list[dict]:
             for name in spec.leaked_secrets(step.text):
                 add("G009", label, "a step contains a secret value; use the {{" + name + "}} placeholder instead")
             for name in spec.placeholders(step.text):
-                if name not in spec.testdata:
-                    add("G010", label, "placeholder {{" + name + "}} is not defined in the test data")
+                if not spec.known(name):
+                    add("G010", label, "placeholder {{" + name + "}} is not defined in the test data or the field catalog")
+            typed = TYPE_STEP.search(step.text)
+            fields = spec.catalog.by_label().get(typed.group(2).lower(), []) if typed else []
+            if fields and typed.group(1) not in ["{{fake." + name + "}}" for name in fields]:
+                add("G012", label, f'"{typed.group(2)}" is a generated field: type ' + "{{fake." + fields[0] + "}}"
+                    + " instead of a value written by hand")
 
     for ac in sorted(set(criteria) - covered):
         add("G011", "-", f"acceptance criterion {ac} of {criteria[ac]['id']} is not covered by any scenario")

@@ -20,7 +20,10 @@ class Agent:
 
 _AGENTS = [
     Agent("pipeline", "system", "Orchestrates the run and owns the test harness",
-          ("00-intake/*", "06-automation/round-*/conftest.py", "06-automation/round-*/pytest.ini", "summary.json")),
+          ("00-intake/spec.yaml", "00-intake/model-routing.yaml", "00-intake/db-baseline.json",
+           "06-automation/round-*/conftest.py", "06-automation/round-*/pytest.ini", "summary.json")),
+    Agent("field-scout", "rule", "Compares the inputs of the system under test with the QA's field catalog",
+          ("00-intake/field-coverage.json", "00-intake/field-proposals.yaml")),
     Agent("test-designer", "llm", "Writes Gherkin scenarios from the requirements",
           ("01-design/round-*/feature.feature",)),
     Agent("design-gate", "rule", "Lints the Gherkin and checks requirement coverage",
@@ -37,10 +40,16 @@ _AGENTS = [
           ("06-automation/round-*/test_*.py",)),
     Agent("automation-verifier", "rule", "Statically checks the generated tests, then runs them repeatedly",
           ("07-verification/*",), reviews="automation-engineer"),
+    Agent("test-data-janitor", "rule", "Deletes the test data the run created in the database",
+          ("08-cleanup/cleanup.json",)),
+    Agent("cleanup-auditor", "rule", "Checks, read-only, that no test data from the run is left in the database",
+          ("08-cleanup/audit.json",), reviews="test-data-janitor"),
+    Agent("cost-auditor", "rule", "Reports model usage and cost per agent and recommends routing changes",
+          ("09-cost/*",)),
     Agent("pr-builder", "rule", "Assembles the pull request package for human review",
-          ("08-pr/*",)),
+          ("10-pr/*",)),
     Agent("human-reviewer", "human", "Reviews the pull request and records the final decision",
-          ("09-review/*",), reviews="pr-builder"),
+          ("11-review/*",), reviews="pr-builder"),
 ]
 
 AGENTS: dict[str, Agent] = {agent.id: agent for agent in _AGENTS}

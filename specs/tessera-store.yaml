@@ -1,14 +1,27 @@
 # Input of a run: what must be true about the system under test, and where it lives.
 feature: Tessera Store
 system_under_test:
-  site: ../sut            # directory served on a local port for the run
+  site: ../sut/site       # pages, served on a local port for the run
+  server: ../sut/server.py  # the demo backend (pages + API + SQLite); omit for a static site
   pages:
     home: /index.html
     login: /login.html
     account: /account.html
     products: /products.html
     shipping: /shipping.html
+    register: /register.html
+  database:
+    path: ../.data/store.db
+    # Every table a test can write to, and the column that carries the run tag of generated data.
+    # After the run the test-data-janitor deletes the tagged rows and the cleanup-auditor
+    # checks, on its own, that nothing from the run is left anywhere in the database.
+    cleanup:
+      - table: customers
+        marker_column: email
+      - table: email_outbox
+        marker_column: recipient
 test_data: tessera-store.testdata.yaml
+fields: tessera-store.fields.yaml
 
 requirements:
   - id: REQ-001
@@ -35,3 +48,10 @@ requirements:
         text: An order subtotal below 100.00 pays flat shipping, shown as "Shipping $9.90".
       - id: AC-003-2
         text: An order subtotal of exactly 100.00 ships free, shown as "Shipping free".
+
+  - id: REQ-004
+    title: A visitor can create a customer account
+    risk: medium
+    acceptance_criteria:
+      - id: AC-004-1
+        text: Submitting a full name, an email and a phone shows "Account created for" followed by the name.

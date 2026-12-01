@@ -10,7 +10,8 @@ from .run import ReviewRefused, record_review, run_pipeline, run_status
 
 # audit events worth a line on the console, and the fields to show for each
 TRACE = {
-    "run.started": ("mode", "spec", "model"),
+    "run.started": ("mode", "spec", "run_tag", "budget_usd"),
+    "fields.checked": ("covered", "not_generated", "gaps", "stale"),
     "gate.design": ("round", "verdict", "rules"),
     "execution.finished": ("tc", "verdict"),
     "check.finished": ("tc", "verdict"),
@@ -20,6 +21,10 @@ TRACE = {
     "gate.verification": ("round", "verdict", "rules"),
     "guardrail.output_rejected": ("attempt", "error"),
     "guardrail.write_denied": ("path",),
+    "guardrail.budget_exceeded": ("budget_usd",),
+    "cleanup.done": ("created", "deleted"),
+    "gate.cleanup": ("verdict", "leftovers"),
+    "cost.audited": ("total_usd", "saved_pct", "rework_usd", "actions"),
     "pr.prepared": ("automated", "held"),
     "run.blocked": ("reason",),
     "run.finished": ("status",),
@@ -48,8 +53,12 @@ def _run(args) -> int:
     else:
         from .llm import chat
         mode = "llm"
-    run_dir, summary = run_pipeline(spec, Path(args.runs), chat, settings, on_event=_print_event, mode=mode)
+    run_dir, summary = run_pipeline(spec, Path(args.runs), chat, settings, Path(args.routing),
+                                    on_event=_print_event, mode=mode)
     print(f"\nStatus: {summary['status']}" + (f" ({summary['blocked_reason']})" if summary["blocked_reason"] else ""))
+    print(f"Cost:   ${summary['cost_usd']:.4f} ({summary['saved_pct']:.0f}% less than every agent on the "
+          f"{summary['baseline_tier']} tier)")
+    print(f"Data:   {summary['cleanup']}")
     print(f"Run:    {run_dir}")
     if summary["pull_request"]:
         print(f"Review: {run_dir / summary['pull_request']}")
@@ -89,6 +98,7 @@ def main() -> int:
                      help="offline only: make one agent misbehave to show the control that catches it")
     run.add_argument("--headed", action="store_true", help="show the browser")
     run.add_argument("--runs", default="runs", help="directory where runs are stored")
+    run.add_argument("--routing", default="config/model-routing.yaml", help="which model each agent uses")
     run.set_defaults(handler=_run)
 
     verify = commands.add_parser("verify", help="check the audit chain and every artifact hash of a run")

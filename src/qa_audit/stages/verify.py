@@ -106,6 +106,7 @@ def _run_suite(ctx: Context, folder: str, round_: int, run: int) -> tuple[dict[s
     report = f"07-verification/round-{round_}-run-{run}.xml"
     target = ctx.store.reserve(ACTOR, report)
     env = os.environ | {"SUT_BASE_URL": ctx.base_url, "QA_TESTDATA": str(ctx.spec.testdata_path),
+                        "QA_FIELDS": str(ctx.spec.catalog.path), "QA_RUN_TAG": ctx.tag,
                         "PYTHONDONTWRITEBYTECODE": "1", "HEADED": "0" if ctx.settings.headless else "1"}
     directory = ctx.store.path(folder)
     command = [sys.executable, "-m", "pytest", str(directory), "-c", str(directory / "pytest.ini"),

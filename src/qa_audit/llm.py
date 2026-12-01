@@ -6,11 +6,26 @@ from collections.abc import Callable
 ChatFn = Callable[..., str]  # chat(messages, *, model, agent, timeout=None) -> str
 
 
-def chat(messages: list[dict], *, model: str, agent: str, timeout: float | None = None) -> str:
+class Reply(str):
+    """A model reply that also carries the token counts the provider billed for it."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+def chat(messages: list[dict], *, model: str, agent: str, timeout: float | None = None) -> Reply:
     from litellm import completion  # imported lazily: offline runs never need it
 
     response = completion(model=model, messages=messages, timeout=timeout)
-    return response.choices[0].message.content or ""
+    reply = Reply(response.choices[0].message.content or "")
+    reply.input_tokens = response.usage.prompt_tokens
+    reply.output_tokens = response.usage.completion_tokens
+    return reply
+
+
+def estimate_tokens(text: str) -> int:
+    """Rough token count for replies that carry no usage (the offline stand-in): 4 characters per token."""
+    return max(1, len(text) // 4)
 
 
 _FENCE = re.compile(r"^```[\w-]*\n(.*?)\n```\s*$", re.DOTALL)

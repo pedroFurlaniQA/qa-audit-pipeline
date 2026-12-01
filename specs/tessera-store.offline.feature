@@ -37,3 +37,12 @@ Feature: Tessera Store
     When I type "100.00" into the "Order subtotal" field
     And I click the "Calculate shipping" button
     Then I should see "Shipping: free"
+
+  @TC-006 @REQ-004 @AC-004-1
+  Scenario: A visitor creates a customer account
+    Given I am on the "register" page
+    When I type "{{fake.customer_name}}" into the "Full name" field
+    And I type "{{fake.customer_email}}" into the "Email" field
+    And I type "{{fake.customer_phone}}" into the "Phone" field
+    And I click the "Create account" button
+    Then I should see "Account created for {{fake.customer_name}}"

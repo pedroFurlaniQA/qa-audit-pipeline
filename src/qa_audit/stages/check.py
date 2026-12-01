@@ -38,7 +38,8 @@ def check_execution(ctx: Context, execution: dict) -> dict:
     for step in executed:
         if step["kind"] != "then" or step["status"] not in ("passed", "failed") or step.get("snapshot") in missing:
             continue
-        payload = {"step": f'{step["keyword"]} {step["text"]}', "evidence": ctx.store.read(step["snapshot"])}
+        payload = {"step": f'{step["keyword"]} {step.get("resolved", step["text"])}',
+                   "evidence": ctx.store.read(step["snapshot"])}
         try:
             judgement = ctx.ask(ACTOR, SYSTEM, payload, _parse)
         except StageBlocked as exc:

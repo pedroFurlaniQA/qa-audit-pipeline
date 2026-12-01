@@ -23,7 +23,24 @@ _NOT_SEE = re.compile(r'I should not see "(.+?)"')
 _SEE = re.compile(r'I should see "(.+?)"')
 _URL = re.compile(r'the URL should contain "(.+?)"')
 _ELEMENT = re.compile(r'^\[(\d+)\] \S+ "(.*?)"', re.MULTILINE)
-_PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
+_PLACEHOLDER = re.compile(r"\{\{([\w.]+)\}\}")
+
+
+def _reference(name: str, quote: str = '"') -> str:
+    """The code that reads a placeholder: fake["x"] for {{fake.x}}, data["x"] for {{x}}."""
+    source, key = ("fake", name[5:]) if name.startswith("fake.") else ("data", name)
+    return f"{source}[{quote}{key}{quote}]"
+
+
+def _expression(text: str) -> str:
+    """A step's quoted text as Python: a fixture lookup, an f-string, or a plain literal."""
+    whole = _PLACEHOLDER.fullmatch(text)
+    if whole:
+        return _reference(whole.group(1))
+    literal = json.dumps(text)
+    if not _PLACEHOLDER.search(text):
+        return literal
+    return "f" + _PLACEHOLDER.sub(lambda match: "{" + _reference(match.group(1), "'") + "}", literal)
 
 
 def _judge(step: str, url: str, text: str) -> tuple[bool, str] | None:
@@ -104,7 +121,7 @@ class OfflineLLM:
             number = scenario["tc"].split("-")[1]
             slug = re.sub(r"[^a-z0-9]+", "_", scenario["name"].lower()).strip("_")
             lines += ["", "", f'@pytest.mark.tc("{scenario["tc"]}")', f'@pytest.mark.req("{scenario["requirement"]}")',
-                      f"def test_tc_{number}_{slug}(page, base_url, data):"]
+                      f"def test_tc_{number}_{slug}(page, base_url, data, fake):"]
             for step in scenario["steps"]:
                 code = self._assertion(step["text"]) if step["kind"] == "then" else self._action(step["action"])
                 if step["kind"] == "then" and weak:
@@ -123,15 +140,13 @@ class OfflineLLM:
             locator = f'page.get_by_role("{"link" if kind == "a" else "button"}", name={name}, exact=True)'
         if action["action"] == "click":
             return f"{locator}.click()"
-        placeholder = _PLACEHOLDER.fullmatch(action["text"])
-        value = f'data["{placeholder.group(1)}"]' if placeholder else json.dumps(action["text"])
-        return f"{locator}.fill({value})"
+        return f"{locator}.fill({_expression(action['text'])})"
 
     @staticmethod
     def _assertion(step: str) -> str:
         if match := _NOT_SEE.search(step):
-            return f"expect(page.get_by_text({json.dumps(match.group(1))}).first).not_to_be_visible()"
+            return f"expect(page.get_by_text({_expression(match.group(1))}).first).not_to_be_visible()"
         if match := _SEE.search(step):
-            return f"expect(page.get_by_text({json.dumps(match.group(1))}).first).to_be_visible()"
+            return f"expect(page.get_by_text({_expression(match.group(1))}).first).to_be_visible()"
         match = _URL.search(step)
         return f"expect(page).to_have_url(re.compile({json.dumps(re.escape(match.group(1)))}))"

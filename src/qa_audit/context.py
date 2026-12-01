@@ -1,13 +1,15 @@
-"""What every stage needs: the spec, the settings, the model, the audit trail and the store."""
+"""What every stage needs: the spec, the settings, the model routing, the audit trail and the store."""
 import json
+import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypeVar
 
-from .agents import AGENTS
 from .audit import ArtifactStore, AuditLog
 from .config import Settings
-from .llm import ChatFn
+from .fakedata import FieldGenerator
+from .llm import ChatFn, Reply, estimate_tokens
+from .routing import Routing
 from .spec import Spec
 
 T = TypeVar("T")
@@ -23,37 +25,80 @@ class StageBlocked(Exception):
         self.reason = reason
 
 
+def block(ctx: "Context", state: dict, actor: str, reason: str) -> dict:
+    """State update for a stage that blocks the run but still has a result worth keeping
+    (a cleanup audit, a cost report). Stages with nothing to keep raise StageBlocked instead."""
+    ctx.audit.record(actor, "run.blocked", reason=reason)
+    earlier = state.get("blocked")
+    return {"blocked": f"{earlier}; {actor}: {reason}" if earlier else f"{actor}: {reason}"}
+
+
 @dataclass
 class Context:
     spec: Spec
     settings: Settings
+    routing: Routing
     chat: ChatFn
     audit: AuditLog
     store: ArtifactStore
     base_url: str
+    tag: str  # embedded in every generated value, so the run's test data can be found and deleted
+    usage: list[dict] = field(default_factory=list)  # one entry per model call, read by the cost-auditor
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _fakes: dict[str, FieldGenerator] = field(default_factory=dict)
+
+    def fake(self, salt: str) -> FieldGenerator:
+        """The generated field values of one scenario: stable within it, different across scenarios."""
+        with self._lock:
+            if salt not in self._fakes:
+                self._fakes[salt] = FieldGenerator(self.spec.catalog, self.tag, salt)
+            return self._fakes[salt]
+
+    def spent(self) -> float:
+        with self._lock:
+            return sum(call["cost_usd"] for call in self.usage)
 
     def ask(self, agent: str, system: str, payload: dict, parse: Callable[[str], T]) -> T:
         """Call the model as `agent` and validate the reply with `parse` (which raises ValueError).
 
+        The model is the one the routing file assigns to this agent. Every call is metered.
         An invalid reply is retried with the validation error, up to max_output_attempts.
         Provider errors count as failed attempts too. Nothing unvalidated leaves this method.
         """
-        model = self.settings.model_for(reviewer=AGENTS[agent].reviews is not None)
+        tier = self.routing.tier_for(agent)
         messages = [{"role": "system", "content": system},
                     {"role": "user", "content": json.dumps(payload, ensure_ascii=False, indent=1)}]
         error = ""
         for attempt in range(1, self.settings.max_output_attempts + 1):
-            raw = ""
+            if self.spent() >= self.routing.max_run_usd:
+                self.audit.record(agent, "guardrail.budget_exceeded", budget_usd=self.routing.max_run_usd)
+                raise StageBlocked(agent, f"the run budget of ${self.routing.max_run_usd:.2f} is spent")
+            raw, prompt = "", "".join(message["content"] for message in messages)
+            result, valid = None, False
             try:
-                raw = self.chat(messages, model=model, agent=agent, timeout=self.settings.call_timeout)
-                return parse(raw)
+                raw = self.chat(messages, model=tier.model, agent=agent, timeout=self.settings.call_timeout)
+                result, valid = parse(raw), True
             except ValueError as exc:
                 error = f"invalid output: {exc}"
                 messages = messages[:2] + [
-                    {"role": "assistant", "content": raw},
+                    {"role": "assistant", "content": str(raw)},
                     {"role": "user", "content": f"That reply was rejected: {exc}. Reply again, following the format exactly."},
                 ]
             except Exception as exc:  # provider or network failure
                 error = f"model call failed: {type(exc).__name__}: {str(exc)[:200]}"
+            self._meter(agent, tier, prompt, raw, attempt, valid)
+            if valid:
+                return result
             self.audit.record(agent, "guardrail.output_rejected", attempt=attempt, error=error)
         raise StageBlocked(agent, f"no valid output after {self.settings.max_output_attempts} attempts ({error})")
+
+    def _meter(self, agent: str, tier, prompt: str, raw: str, attempt: int, valid: bool) -> None:
+        measured = isinstance(raw, Reply)
+        input_tokens = raw.input_tokens if measured else estimate_tokens(prompt)
+        output_tokens = raw.output_tokens if measured else (estimate_tokens(raw) if raw else 0)
+        call = {"agent": agent, "tier": tier.name, "model": tier.model, "attempt": attempt, "valid": valid,
+                "input_tokens": input_tokens, "output_tokens": output_tokens, "estimated": not measured,
+                "cost_usd": round(tier.cost(input_tokens, output_tokens), 6)}
+        with self._lock:
+            self.usage.append(call)
+        self.audit.record(agent, "llm.call", **call)

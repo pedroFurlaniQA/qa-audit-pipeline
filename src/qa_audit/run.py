@@ -1,4 +1,6 @@
 """Start a run, and record the human decision that ends it."""
+import hashlib
+import importlib.util
 import json
 import secrets
 from collections.abc import Callable
@@ -10,33 +12,53 @@ from .audit import AUDIT_FILE, ArtifactStore, AuditLog, sha256_file, verify_run
 from .browser import serve
 from .config import Settings
 from .context import Context
+from .database import snapshot
 from .graph import AWAITING_REVIEW, build_graph
 from .llm import ChatFn
-from .spec import load_spec
+from .routing import load_routing
+from .spec import Spec, load_spec
 
 DECISIONS = ("APPROVED", "CHANGES_REQUESTED")
-DECISION_FILE = "09-review/decision.json"
-PR_FILE = "08-pr/PR.md"
+DECISION_FILE = "11-review/decision.json"
+PR_FILE = "10-pr/PR.md"
 
 
-def run_pipeline(spec_path: Path, runs_dir: Path, chat: ChatFn, settings: Settings,
-                 on_event: Callable[[dict], None] | None = None, mode: str = "llm") -> tuple[Path, dict]:
+def _serve(spec: Spec):
+    """The system under test for this run: the spec's own server if it has one, else static pages."""
+    if spec.server is None:
+        return serve(spec.site)
+    module_spec = importlib.util.spec_from_file_location("sut_server", spec.server)
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return module.serve(spec.site, spec.database)
+
+
+def run_pipeline(spec_path: Path, runs_dir: Path, chat: ChatFn, settings: Settings, routing_path: Path,
+                 on_event: Callable[[dict], None] | None = None, mode: str = "llm",
+                 database: Path | None = None) -> tuple[Path, dict]:
     """Run every stage up to the pull request package. Returns the run directory and its summary."""
-    spec = load_spec(spec_path)
+    spec = load_spec(spec_path, database)
+    routing = load_routing(routing_path)
     run_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+    tag = "qa" + hashlib.sha256(run_id.encode()).hexdigest()[:8]  # embedded in every generated value
     run_dir = Path(runs_dir).resolve() / run_id
     run_dir.mkdir(parents=True)
     audit = AuditLog(run_dir / AUDIT_FILE, run_id, redact=spec.redact, on_event=on_event)
     store = ArtifactStore(run_dir, audit, redact=spec.redact)
-    audit.record("pipeline", "run.started", mode=mode, spec=spec.path.name, spec_sha256=sha256_file(spec.path),
-                 testdata_sha256=sha256_file(spec.testdata_path), model=settings.model_for(reviewer=False),
-                 review_model=settings.model_for(reviewer=True), max_design_rounds=settings.max_design_rounds,
+    audit.record("pipeline", "run.started", mode=mode, run_tag=tag, spec=spec.path.name,
+                 spec_sha256=sha256_file(spec.path), testdata_sha256=sha256_file(spec.testdata_path),
+                 fields_sha256=sha256_file(spec.catalog.path), routing_sha256=sha256_file(routing.path),
+                 models={agent: routing.tier_for(agent).model for agent in routing.routes},
+                 budget_usd=routing.max_run_usd, max_design_rounds=settings.max_design_rounds,
                  max_automation_rounds=settings.max_automation_rounds, flake_runs=settings.flake_runs,
                  max_output_attempts=settings.max_output_attempts, max_parallel=settings.max_parallel,
                  call_timeout=settings.call_timeout)
     store.write("pipeline", "00-intake/spec.yaml", spec.path.read_text(encoding="utf-8"))
-    with serve(spec.site) as base_url:
-        ctx = Context(spec, settings, chat, audit, store, base_url)
+    store.write("pipeline", "00-intake/model-routing.yaml", routing.path.read_text(encoding="utf-8"))
+    with _serve(spec) as base_url:
+        if spec.database is not None:  # what the database held before the run touched it
+            store.write_json("pipeline", "00-intake/db-baseline.json", snapshot(spec.database))
+        ctx = Context(spec, settings, routing, chat, audit, store, base_url, tag)
         build_graph(ctx).invoke({}, config={"max_concurrency": settings.max_parallel, "recursion_limit": 50})
     return run_dir, json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
 

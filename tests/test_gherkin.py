@@ -11,7 +11,7 @@ def rules(text: str, spec) -> set[str]:
 
 def test_bundled_feature_parses_and_passes_the_gate(spec):
     feature = parse(FEATURE)
-    assert [scenario.tc for scenario in feature.scenarios] == ["TC-001", "TC-002", "TC-003", "TC-004", "TC-005"]
+    assert [scenario.tc for scenario in feature.scenarios] == ["TC-001", "TC-002", "TC-003", "TC-004", "TC-005", "TC-006"]
     first = feature.scenarios[0].as_dict()
     assert (first["requirements"], first["criteria"]) == (["REQ-001"], ["AC-001-1"])
     assert [step["kind"] for step in first["steps"]] == ["given", "when", "when", "when", "then", "then"]
@@ -29,7 +29,10 @@ def test_bundled_feature_parses_and_passes_the_gate(spec):
     ("G008", 'Then I should see "Cart: 1 item"', "Then the cart is updated"),  # nothing checkable
     ("G009", "{{standard_password}}", "demo-password"),  # raw secret
     ("G010", "{{standard_username}}", "{{admin_username}}"),  # undefined placeholder
+    ("G010", "{{fake.customer_phone}}", "{{fake.customer_cpf}}"),  # a generated field that is not in the catalog
     ("G011", "@AC-003-2", "@AC-003-1"),  # a criterion left uncovered
+    ("G012", 'I type "{{fake.customer_email}}"', 'I type "maria.silva@gmail.com"'),  # hand-written personal data
+    ("G012", 'I type "{{fake.customer_name}}" into', 'I type "{{fake.customer_email}}" into'),  # the wrong field's value
 ])
 def test_each_rule_catches_its_violation(spec, rule, old, new):
     assert old in FEATURE
